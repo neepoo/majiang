@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.env*
+.dev.vars*
+*.zip
+/390.png
+/1360.png
+/daily*.png
+/path*.png
+/reader*.png
+/strategy*.png
+/sim*.png
+/az*.png
