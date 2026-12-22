@@ -42,31 +42,33 @@ function evScenario(){
   {
    hand:sortHand([...g(a,'1234566789'),...g(b,'4556')]),
    fastName:'平胡快听（0番 · 1倍）',bigName:'打异门转清一色（2番 · 4倍）',
-   fastNote:'打 '+label(g(a,'9')[0])+' 立即听 '+label(g(b,'5')[0])+'（平胡 1 倍）',
+   fastNote:'保留宽听',
    bigNote:'拆掉 '+suits[b]+' 子，10 张 '+suits[a]+' 子冲清一色（4 倍）',
    fastGain:1,bigGain:4,fastLoss:2,bigLoss:3
   },
   {
    hand:sortHand([...g(a,'224466789'),...g(b,'33569')]),
-   fastName:'保留顺子打平胡（0番 · 1倍）',bigName:'留 5 对转七对/龙七对（2~3番 · 4~8倍）',
-   fastNote:'按普通形推进，快听平胡（1 倍），听口更宽',
-   bigNote:'拆掉 789 顺子守七对路线（4 倍），速度变慢但单局收益更高',
+   fastName:'保留顺子打平胡（0番 · 1倍）',bigName:'保留四对转七对（2番 · 4倍）',
+   fastNote:'比较普通形与七对',
+   bigNote:'保留四对，七对还差两次进张才听。按题设七对胡牌计 4 倍',
    fastGain:1,bigGain:4,fastLoss:2,bigLoss:3
   },
   {
    hand:sortHand([...g(a,'222555789'),...g(b,'33669')]),
    fastName:'留顺子打平胡（0番 · 1倍）',bigName:'转对对胡（1番 · 2倍）',
    fastNote:'打 '+label(g(b,'9')[0])+' 立即听 '+label(g(b,'3')[0])+'、'+label(g(b,'6')[0])+'（平胡 1 倍）',
-   bigNote:'拆掉 789 顺子碰牌冲对对胡（2 倍），若再带根更高',
+   bigNote:'拆掉顺子碰牌冲对对胡（2 倍），若再带根更高',
    fastGain:1,bigGain:2,fastLoss:2,bigLoss:2
   }
  ];
  const tpl=templates[random(templates.length)];
+ const fastPlay=analyze(tpl.hand,c)[0];
+ tpl.fastNote='打 '+label(fastPlay.tile)+'，'+(fastPlay.sh===0?'听 '+fastPlay.draws.map(([t])=>label(t)).join('、')+'，共 '+fastPlay.total+' 张':fastPlay.sh+' 向听，有效进张 '+fastPlay.total+' 张');
  const fast={win:50+5*random(6),gain:tpl.fastGain,loss:5+5*random(3)};
  const big={win:15+5*random(6),gain:tpl.bigGain,loss:10+5*random(4)};
  const scores=[fast,big].map(v=>v.win*v.gain-v.loss*(v===fast?tpl.fastLoss:tpl.bigLoss));
  return {
-  mode:7,level:0,hand:tpl.hand,missing:c,river:[],
+  mode:7,evVersion:2,level:0,hand:tpl.hand,missing:c,river:[],
   fastName:tpl.fastName,bigName:tpl.bigName,fastNote:tpl.fastNote,bigNote:tpl.bigNote,
   fast:{...fast,penalty:tpl.fastLoss},big:{...big,penalty:tpl.bigLoss},scores,
   answer:scores[0]===scores[1]?2:Number(scores[1]>scores[0])
@@ -78,7 +80,7 @@ function strategyTask(i){
   const {hand,missing}=focusHand(random(4));
   hand.splice(random(14),1);
   const answer=distance(tally(hand),[0,1,2].filter(s=>s!==missing));
-  return {mode:6,level:0,hand,missing,answer};
+  return {mode:6,level:0,river:[],hand,missing,answer};
  }
  return focusHand(18-i);
 }
@@ -111,14 +113,14 @@ function detectComposites(hand){
    }
   }
   if(sc[0]>=1&&sc[1]>=1&&sc[3]>=1&&!sc[2]){
-   notes.push('124'+sn+' 既可拆 12+4 也可拆 24+1，理解成 12'+sn+'（边搭）+ 4'+sn+'（浮牌）更能体现中张发展潜力');
+   notes.push('124'+sn+' 既可拆 12+4 也可拆 24+1。两种搭子都等 3'+sn+'，进张只数一次。看作 12'+sn+'（边搭）+ 4'+sn+'（浮牌）更能体现中张发展潜力');
   }
   if(sc[5]>=1&&sc[7]>=1&&sc[8]>=1&&!sc[6]){
-   notes.push('689'+sn+' 既可拆 89+6 也可拆 68+9，理解成 89'+sn+'（边搭）+ 6'+sn+'（浮牌）更能体现中张发展潜力');
+   notes.push('689'+sn+' 既可拆 89+6 也可拆 68+9。两种搭子都等 7'+sn+'，进张只数一次。看作 89'+sn+'（边搭）+ 6'+sn+'（浮牌）更能体现中张发展潜力');
   }
   for(let i=0;i<=6;i++){
    if(sc[i]>=1&&sc[i+1]>=2&&sc[i+2]>=1){
-    notes.push(''+(i+1)+(i+2)+(i+2)+(i+3)+sn+' 是中膨复合形，既可拆成顺子加单张，也可双向延展为两组两面');
+    notes.push(''+(i+1)+(i+2)+(i+2)+(i+3)+sn+' 是中膨复合形，既可拆成顺子加单张，也可拆为'+(i===0||i===6?'一组边搭和一组两面':'两组两面'));
     break;
    }
   }
@@ -247,23 +249,25 @@ function strategyReview(){
  const threshold=Number(((q.scores[0]+bigPen*q.big.loss)/q.big.gain).toFixed(1));
  return '<p>按给定条件，<b>'+['快胡更划算','做大更划算','两者期望相同'][q.answer]+'</b>。</p>'+[q.fast,q.big].map((v,i)=>'<p>'+(i?'做大':'快胡')+'：'+v.win+'% × '+v.gain+' − '+v.loss+'% × '+(i?bigPen:fastPen)+' = <b>'+(q.scores[i]/100).toFixed(2)+' 倍／局</b></p>').join('')+'<p>保持其他条件不变，做大成功率要超过 <b>'+threshold+'%</b> 才优于快胡。血战到底中，点炮风险、刮风下雨杠分与残局查大叫都会拉大盈亏差，不能只凭“牌看着大”硬冲。</p>';
 }
-function followDraws(r){
- const out=[];
- for(const [t,n] of r.draws){
-  const hand=without(q.hand,r.tile).concat(t);
-  const visible=q.hand.concat(q.river,t);
-  let max=-1,plan;
-  for(const discard of new Set(hand)){
-   const wins=waits(without(hand,discard),visible,q.missing);
-   const count=countOuts(wins);
-   if(count>max||count===max&&wins.length>plan.wins.length){max=count;plan={t,n,discard,wins,count}}
-  }
-  out.push(plan);
+// 先摸入给定牌，再枚举合法舍牌。已知牌包含原手牌、已见牌以及此次摸牌，各计一次。
+function nextWait(state,row,t,n){
+ const base=without(state.hand,row.tile);
+ const visible=state.hand.concat(state.river,(state.melds||[]).flatMap(m=>m.tiles),t);
+ const hand=base.concat(t);
+ let plan;
+ const choices=Math.floor(t/9)===state.missing?[t]:new Set(hand);
+ for(const discard of choices){
+  const wins=waits(without(hand,discard),visible,state.missing);
+  const count=countOuts(wins);
+  if(!plan||count>plan.count||count===plan.count&&wins.length>plan.wins.length)plan={t,n,discard,wins,count};
  }
- return out;
+ return plan;
 }
-function evalStep2(r){
- const plans=followDraws(r);
+function followDraws(r,state=q){
+ return r.draws.map(([t,n])=>nextWait(state,r,t,n));
+}
+function evalStep2(r,state=q){
+ const plans=followDraws(r,state);
  const multi=plans.reduce((n,p)=>n+(p.wins.length>=2?p.n:0),0);
  const avgOuts=r.total?plans.reduce((s,p)=>s+p.n*p.count,0)/r.total:0;
  const goodRate=r.total?Math.round(multi/r.total*100):0;
@@ -283,17 +287,7 @@ function comparison(){
   html+='<p>打 <b>'+label(alt.tile)+'</b> 后变为 '+alt.sh+' 向听，比最优打法多走 '+(alt.sh-bestRow.sh)+' 步，速度优先原则下不直接比进张数。</p>';
  }
  html+='</details>';
- if(bestRow.sh===1){
-  const other=alt?.sh===1?alt:rows.find(r=>r.sh===1&&r!==bestRow);
-  const items=[bestRow,other].filter(Boolean).map(r=>({r,stat:evalStep2(r)}));
-  html+='<p><b>再看一步 · 进听后好形率与平均可胡张数</b></p>';
-  if(items.length===2&&items[1].stat.avgOuts>items[0].stat.avgOuts+0.8){
-   html+='<p class="pro-tip">实战进阶视角：打 <b>'+label(items[1].r.tile)+'</b> 虽然少 '+(items[0].r.total-items[1].r.total)+' 张直接进听，但进听后平均可胡 <b>'+items[1].stat.avgOuts.toFixed(1)+' 张</b>（好形率 '+items[1].stat.goodRate+'%），高于打 '+label(items[0].r.tile)+' 的 '+items[0].stat.avgOuts.toFixed(1)+' 张，中盘实战中很有价值。</p>';
-  }
-  for(const {r,stat} of items){
-   html+='<details><summary>打 '+label(r.tile)+' · '+r.total+' 张进听 · 好形率 '+stat.goodRate+'% · 听后均胡 '+stat.avgOuts.toFixed(1)+' 张</summary>'+stat.plans.map(p=>'<p>摸 '+label(p.t)+'（'+p.n+'张）→ 打 '+label(p.discard)+' → '+summaryOuts(p.wins)+'</p>').join('')+'</details>';
-  }
-  html+='<small>按听后选未见胡牌最多计；未见牌可能在对手手里。</small>';
- }
+ const pair=[bestRow,mine.tile!==bestRow.tile?mine:alt||rows[1]].filter(Boolean);
+ html+=routeCards(q,pair,false)+button('azpractice','在复盘台自由推演 '+icon('arrow'),'outline');
  return '<div class="lesson">'+html+'</div>';
 }

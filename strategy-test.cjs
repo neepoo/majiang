@@ -1,9 +1,9 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const api=new Function(['engine','lessons','art','course','reader','strategy','real','analyzer'].map(n=>fs.readFileSync('public/'+n+'.js','utf8')).join('\n')+';let q;return {strategyTask,defenseTask,analyze,tally,structure,chapters,stages,set(t){q=t},followDraws,evalStep2,parseTileInput,suitKeepValue,rankMissingSuits}')();
+const api=new Function(['engine','lessons','art','course','reader','strategy','real','analyzer','routes'].map(n=>fs.readFileSync('public/'+n+'.js','utf8')).join('\n')+';let q;return {strategyTask,defenseTask,analyze,tally,structure,chapters,stages,set(t){q=t},followDraws,evalStep2,parseTileInput,suitKeepValue,rankMissingSuits}')();
 
-// 1. 验证 36 节课堂与 23 关无重复
+// 1. 验证 36 节课堂与 24 关无重复
 assert.equal(api.chapters.length,36);
-assert.equal(api.stages.length,23);
+assert.equal(api.stages.length,24);
 for(const [name,shape,idea,ask,opts,right,why,stage] of api.chapters){
  assert(opts[right]&&stage>=0&&stage<api.stages.length,`Bad chapter ${name} -> stage ${stage}`);
  assert(shape.split(' ').every(s=>/^[1-9]+$/.test(s)));
@@ -93,4 +93,4 @@ const openWait=azApi.analyzeOpenHand([0,1,2,10,11,12,13,14,15,15],[{type:'pong',
 assert.equal(openWait.kind,'wait');
 assert.equal(openWait.sh,0);
 
-console.log('36 lessons, 23 stages, composite fix, 180 EV/strategy, 500 defense/wall/pushpull & parser OK');
+console.log('36 lessons, 24 stages, composite fix, 180 EV/strategy, 500 defense/wall/pushpull & parser OK');

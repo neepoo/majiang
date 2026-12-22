@@ -48,9 +48,9 @@ const assert=require('node:assert/strict');
    assert(await p.evaluate(()=>result.ok&&logs.length===7));
    await click('again');await solve();
    assert(await p.evaluate(()=>document.body.textContent.includes('返回每日一题')));
-   // 3. 23 关学习路线 + 两步换牌定缺
+   // 3. 24 关学习路线 + 两步换牌定缺
    await click('page4');
-   for(let i=0;i<23;i++){
+   for(let i=0;i<24;i++){
     await click('stage'+i);await solve();
     if(i===17)await p.screenshot({path:'strategy'+width+'.png',fullPage:true});
     if(i===3){await click('chain');await solve();}
@@ -93,7 +93,7 @@ const assert=require('node:assert/strict');
     }
     const canSelf=await p.evaluate(()=>sim.players[0].drawn!=null&&canSelfWin(sim.players[0],sim.players[0].drawn));
     if(canSelf){await click('simselfwin');continue;}
-    await click('simpick0');await click('simplay');
+    await p.locator('[data-action^="simpick"]:enabled').first().click();await click('simplay');
    }
    assert(await p.evaluate(()=>sim.phase==='done'&&simLogs.length>=1&&document.body.scrollWidth<=innerWidth));
    // 6. 复盘分析台（快捷粘贴 14 张 + 副露预设 + 13 张三门定缺 + 溢出检查）
@@ -115,7 +115,7 @@ const assert=require('node:assert/strict');
    await click('page2');
    assert(await p.evaluate(()=>document.body.textContent.includes('4 人血战沙盘战绩')&&document.body.textContent.includes('薄弱模块诊断')&&document.body.scrollWidth<=innerWidth));
    assert.deepEqual(errors,[]);
-   console.log('ALL OK (36 lessons, 23 stages, 4p sandbox, analyzer, timed, diagnostics)',width);
+   console.log('ALL OK (36 lessons, 24 stages, 4p sandbox, analyzer, timed, diagnostics)',width);
   }
  }finally{await browser.close()}
 })();

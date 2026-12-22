@@ -29,7 +29,7 @@ const examples=[
  '把十四张牌看成三组数字串。先找重复两次以上的，再看两端的1和9。时间不够时先保住一门的记忆，逐渐加到三门。',
  '手里有45万，可以等36万。若3万已见三张、6万已见两张，剩余是1加2，共3张。对比单听时要看总张数。',
  '碰牌既要看能否立刻变宽听口，也要看 1 向听时碰后是否降向听、是否拆碎顺子结构。',
- '暗杠前先列出原听牌并拿走四张同牌检验；若你已是七对/龙七对（3番·8倍），暗杠会直接拆掉大牌，绝不能杠！',
+ '暗杠前先列出原听口，再拿走四张同牌检验。七对为 2 番，龙七对至少 3 番。暗杠会切断七对路线。',
  '1234567 加一张要拆成两组面子和将。把将放在不同位置逐一试拆，避免漏掉边头或中段单钓。',
  '先把候选缩到向听数最低的几张，再比较未见有效牌。比如手中有2张5万，河里还有2张，即使5万能改善牌型，也不能算进张。'
 ];
@@ -50,7 +50,7 @@ function recordStage(l){
 }
 function weeklyTrend(){
  const days=Array.from({length:7},(_,i)=>dayText(dayNumber()-6+i));
- const data=days.map(d=>logs.filter(l=>!l.retry&&date(l.time)===d));
+ const data=days.map(d=>logs.filter(l=>!l.retry&&!l.q.fromSim&&date(l.time)===d));
  const points=data.map((a,i)=>{
   const pct=a.length?Math.round(100*a.filter(l=>l.ok&&!l.assisted).length/a.length):null;
   const x=40+i*70,y=119-(pct||0)*.89;
@@ -68,7 +68,7 @@ function course(){
   ['page5','牌理课堂 36 节'],
   ['stage14','判断向听'],['stage15','三向听'],['stage16','两向听'],
   ['stage17','一向听'],['stage18','选听口'],['stage19','比期望'],
-  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉']
+  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉'],['stage23','向听倒退']
  ];
  return `<section class="panel course"><h2>学习路线</h2>
  <div class="quickbar">${quick.map(([a,t])=>button(a,t,'chosen')).join('')}</div>
@@ -80,24 +80,24 @@ function course(){
 function launchStage(i){
  const [m,l,,,kind]=stages[i];
  const recent=logs.filter(r=>r.q.stage===i).slice(0,5);
- let task;
- do{task=m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
- while(recent.some(r=>JSON.stringify(r.q.scores||r.q.hand||r.q.river)===JSON.stringify(task.scores||task.hand||task.river)));
+ let task,attempts=0;
+ do{task=i===23?retreatTask():m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
+ while(++attempts<25&&recent.some(r=>JSON.stringify(r.q.scores||r.q.hand||r.q.river)===JSON.stringify(task.scores||task.hand||task.river)));
  start(m,l,null,{...task,stage:i});
 }
 function launchDay(day,again=false){
- const prior=logs.find(l=>l.q.day===day&&!l.retry);
+ const prior=logs.find(l=>l.q.day===day&&!l.retry&&!outdated(l.q));
  const task=prior?.q||daily(day);
  start(task.mode,task.level,again?prior:null,task,again?3:null);
  if(prior&&!again){
-  result=prior;choice=prior.choice;index=task.hand?.indexOf(choice);render();
+  result=prior;choice=prior.choice;index=task.hand?.indexOf(choice);clearTimers();render();
  }
 }
 function dailyHeader(){
  const now=dayNumber();
  return '<div class="calendar">'+Array.from({length:7},(_,i)=>{
   const day=now-6+i;
-  const record=logs.find(l=>l.q.day===day&&!l.retry);
+  const record=logs.find(l=>l.q.day===day&&!l.retry&&!outdated(l.q));
   return button('day'+day,'<b>'+(i===6?'今天':'周'+'一二三四五六日'[weekday(day)])+'</b><small>'+dayText(day).slice(5).replace('-','/')+'</small><small>'+(record?(record.ok?'已答对':'需复习'):'未练')+'</small>',q.day===day?'chosen':'');
  }).join('')+'</div><p class="dailyTitle">'+dayText(q.day)+'　·　'+topics[weekday(q.day)]+'　·　北京时间零点更新</p>';
 }
@@ -159,8 +159,8 @@ function specialView(){
   if(hint)body+='<p class="hint">这手牌共有 <b>'+q.outs.length+' 种</b> 听口。试着把不同对子当将，再从左到右剥离顺子/刻子（清一色也要检查七对！）。</p>';
   return body+'<div class="actions">'+button('hint',icon('bulb')+(hint?'收起提示':'看提示'),'outline')+button('submit','确认答案 '+icon('arrow'),'primary',choice===null?'disabled':'')+'</div>';
  }
- title=q.kong?(q.sevenKongTrap?'手握七对/龙七对，这张牌要暗杠吗？':'现在要暗杠吗？'):(q.midPong?'中盘 1 向听：这张牌要碰吗？':'这张牌要碰吗？');
- sub=q.kong?'摸到第四张。既要检查原听口是否全部保留，也要小心别拆掉龙七对大番！':(q.midPong?'对比碰后最佳出牌的向听数/进张，与不碰保持门清的速度与弹性。':'只比较能立即胡的未见张数。碰后更多才碰，不计后续摸牌与番数。');
+ title=q.kong?'现在要暗杠吗？':(q.midPong?'中盘 1 向听：这张牌要碰吗？':'这张牌要碰吗？');
+ sub=q.kong?'摸到第四张。优先保留龙七对听牌，否则原有未见听口全部保留才杠。':(q.midPong?'对比碰后最佳出牌的向听数/进张，与不碰保持门清的速度与弹性。':'只比较能立即胡的未见张数。碰后更多才碰，不计后续摸牌与番数。');
  opts=q.kong?['不杠','暗杠']:['过','碰'];
  body='<h2>'+title+'</h2><div class="sub">'+sub+'</div><div class="river">'+handTiles(q.hand,[])+'<small>'+(q.kong?'摸到':'上家打出')+'</small>'+tile(q.t,'lit')+'</div>';
  body+='<div class="options">'+opts.map((o,i)=>button('pick'+i,o,i===choice?'picked':'')).join('')+'</div>';
@@ -175,7 +175,7 @@ function teaching(){
   const [t,n]=top.draws[0]||[];
   steps=[
    '速度优先：打 '+label(top.tile)+' 后'+shText(top)+'（'+top.total+' 张有效进张），'+(top.sh?'还差 '+top.sh+' 次有效进张听牌。':'下张有效牌即可胡牌。'),
-   alt?'对照打 '+label(alt.tile)+'：'+shText(alt)+'、'+alt.total+' 张进张。'+(alt.sh>top.sh?'退了 '+(alt.sh-top.sh)+' 向听，速度明显落后。':'向听相同，少了 '+(top.total-alt.total)+' 张机会。'):'所有选择同分。',
+   alt?'对照打 '+label(alt.tile)+'：'+shText(alt)+'、'+alt.total+' 张进张。'+(alt.sh>top.sh?'退了 '+(alt.sh-top.sh)+' 向听，两边的进张用途不同。':'向听相同，少了 '+(top.total-alt.total)+' 张机会。'):'所有选择同分。',
    n?'以 '+label(t)+' 为例：共 4 张 − 手中 '+tally(q.hand)[t]+' 张 − 牌河 '+tally(q.river)[t]+' 张 = 剩 '+n+' 张未见。':'未见有效牌为零，实战需要改听。'
   ];
  }else if(q.mode===1){
@@ -190,7 +190,7 @@ function teaching(){
   if(q.chained){
    const evText=q.evals.map(e=>'缺'+suits[e.s]+'（'+e.cnt+'张·'+e.tag+'·成本'+e.cost+'）').join('；');
    steps=[
-    '换后重新定缺：推荐缺'+q.bestSuits.map(s=>suits[s]).join('或')+'（已按成型面子质量修正评估，不再双算张数）。',
+    '换后重新定缺：推荐缺'+q.bestSuits.map(s=>suits[s]).join('或')+'（综合考虑张数和拆牌损失）。',
     '三门综合对比：'+evText+'。',
     '换牌后哪怕刚换空一门，若又收到同门好顺刻，也必须按新 13 张重新评估！'
    ];
@@ -204,8 +204,8 @@ function teaching(){
   }else{
    steps=[
     '推荐定缺'+suits[q.answer]+'。'+suits[q.answer]+'（'+cards(q.answer)+'）结构最散，拆掉损失最小。',
-    q.archetype===1?suits[q.strong]+' 虽只有 3 张，但已是完整面子（'+cards(q.strong)+'），为了少打 1 张废牌毁掉一整组面子会让成牌慢 1~2 步！':suits[q.strong]+'（'+cards(q.strong)+'）结构优于 '+suits[q.answer]+'，'+suits[q.core]+' 是主力花色。',
-    '定缺口诀：张数相近时先保顺子/刻子，绝不为了少打 1 张孤张拆掉成型面子。'
+    q.archetype===1?suits[q.strong]+' 虽只有 3 张，但已是完整面子（'+cards(q.strong)+'），拆掉它就要重新凑一组。':suits[q.strong]+'（'+cards(q.strong)+'）结构优于 '+suits[q.answer]+'，'+suits[q.core]+' 是主力花色。',
+    '定缺口诀：张数相近时先保顺子/刻子，再比较清缺需要几巡。'
    ];
   }
  }else if(q.mode===4){
@@ -217,9 +217,9 @@ function teaching(){
    q.sevenFlush?'这是清一色七对/龙七对听口！记住“四张同牌可作两对”且带 1 根就是龙七对（3番·8倍起）。':(q.flush?'清一色听口常带多面听与带根加番，实战听牌前从 1 到 9 快速扫一遍避免漏胡！':'换个位置做将，再从两头拆顺子，每个听口都要扣掉手里已有的同种牌。')];
  }else if(q.sevenKongTrap){
   steps=[
-   '摸进第 4 张 '+label(q.t)+' 后已是 6 对 + 2 散牌，打掉 '+label(q.keepDiscard)+' 就能直接听龙七对：'+miniDraws(q.before.map(w=>[w.t,w.n]))+'（3番·8倍起）。',
-   '如果把 '+label(q.t)+' 暗杠，七对结构直接作废（只剩 10 张散牌），瞬间变成无听废牌。',
-   '血战铁律：手握七对/龙七对时，绝对不要把 4 张暗刻杠出去！留在手里直接算 1 根，胡龙七对远香得多。'
+   '保留四张 '+label(q.t)+'，打掉 '+label(q.keepDiscard)+' 后，全部听口为 '+miniDraws(q.before.map(w=>[w.t,w.n]))+'。能补成七对的听口有根，按龙七对计算。',
+   '暗杠后不能再做七对。'+(q.after.outs.length?'普通形仍可听 '+summaryOuts(q.after.outs)+'。'+breakdown(q.after.outs):'此时没有可胡的未见牌。'),
+   '这道题以保留龙七对为目标，选不杠。实际还要看补牌、杠分和剩余巡数。'
   ];
  }else if(q.midPong){
   steps=[
@@ -231,7 +231,7 @@ function teaching(){
   const lost=q.before.filter(w=>!q.after.outs.some(v=>v.t===w.t));
   steps=[(q.kong?'摸牌前听口':'不碰原听口')+'：'+(q.before.length?miniDraws(q.before.map(w=>[w.t,w.n])):'无立即听口')+'（共 '+countOuts(q.before)+' 张）。',
    (q.kong?'四张 '+label(q.t)+' 暗杠后':'碰 '+label(q.t)+' 并打 '+label(q.after.discard)+' 后')+'：'+(q.after.outs.length?miniDraws(q.after.outs.map(w=>[w.t,w.n])):'无立即听口')+'（共 '+countOuts(q.after.outs)+' 张）。'+breakdown(q.after.outs),
-   q.kong?(lost.length?'不杠！暗杠会丢掉 '+lost.map(w=>label(w.t)).join('、')+' 听口，原拆法：'+breakdown(lost):'可以暗杠！原听口全部保留，实战还能稳拿暗杠下雨分 + 1 根加番！'):(q.answer?'建议碰！':'建议过！')+'两种选择立即胡牌张数相差 '+Math.abs(countOuts(q.before)-countOuts(q.after.outs))+' 张。实战还要权衡对对胡番数与暴露手牌风险。'];
+   q.kong?(lost.length?'不杠！暗杠会丢掉 '+lost.map(w=>label(w.t)).join('、')+' 听口，原拆法：'+breakdown(lost):'可以暗杠！原听口全部保留，实战另计杠分和补牌。'):(q.answer?'建议碰！':'建议过！')+'两种选择立即胡牌张数相差 '+Math.abs(countOuts(q.before)-countOuts(q.after.outs))+' 张。实战还要权衡对对胡番数与暴露手牌风险。'];
  }
  return '<div class="lesson"><b>逐步解析</b><ol>'+steps.map(s=>'<li>'+s+'</li>').join('')+'</ol></div>';
 }

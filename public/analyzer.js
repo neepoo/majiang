@@ -31,6 +31,8 @@ function azAllUsed(){
  return tally(az.hand.concat(az.river,az.melds.flatMap(m=>m.tiles)));
 }
 function loadAnalyzerSnapshot(snap){
+ if(page!==7)replaySource=page;
+ lab=null;comparePicks=[undefined,snap.discard??snap.tile];az.target="hand";
  az.hand=(snap.hand||[]).slice();
  az.melds=(snap.melds||[]).map(m=>({type:m.type==='pong'?'pong':'gang',tiles:m.tiles.slice()}));
  az.river=(snap.river||[]).slice();
@@ -41,10 +43,12 @@ function loadAnalyzerSnapshot(snap){
  render();
 }
 function analyzerAction(a,i){
+ if(['azdemo','azpractice','azout','azlab','azreturn','azedit','azswitch','azundo','azreset','azdraw','azdrop'].includes(a))return labAction(a,i);
+ if(!['azcopy','azmode'].includes(a))comparePicks=[];
  az.copyNote='';
- if(a==='azmode'){az.target=i===1?'river':i===2?'meld':'hand';render();return}
+ if(a==='azmode'){az.target=i===1?'river':i===2?'meld':i===3?'gang':'hand';render();return}
  if(a==='azmiss'){az.missing=i;render();return}
- if(a==='azclear'){az.hand=[];az.melds=[];az.river=[];az.err='';az.text='';render();return}
+ if(a==='azclear'){az.target='hand';az.hand=[];az.melds=[];az.river=[];az.err='';az.text='';render();return}
  if(a==='azpreset'){
   const presets=[
    {hand:[2,3,5,7,8,9,9,10,12,15,15,16,16],melds:[],missing:2,river:[]},
@@ -52,7 +56,7 @@ function analyzerAction(a,i){
    {hand:[0,1,2,10,11,12,13,14,15,15,16],melds:[{type:'pong',tiles:[8,8,8]}],missing:2,river:[7,16]}
   ];
   const p=presets[i]||presets[0];
-  az.hand=p.hand.slice();az.melds=p.melds.map(m=>({type:m.type,tiles:m.tiles.slice()}));
+  az.target='hand';az.text='';az.hand=p.hand.slice();az.melds=p.melds.map(m=>({type:m.type,tiles:m.tiles.slice()}));
   az.missing=p.missing;az.river=p.river.slice();az.err='';
   render();return;
  }
@@ -66,10 +70,11 @@ function analyzerAction(a,i){
  if(a==='azadd'){
   az.err='';
   const used=azAllUsed();
-  if(az.target==='meld'){
+  if(az.target==='meld'||az.target==='gang'){
+   const size=az.target==='gang'?4:3;
    if(az.melds.length>=4){az.err='副露最多 4 副';render();return}
-   if(used[i]+3>4){az.err=label(i)+' 剩余张数不足 3 张，无法添加碰牌副露';render();return}
-   az.melds=[...az.melds,{type:'pong',tiles:[i,i,i]}];
+   if(used[i]+size>4){az.err=label(i)+' 数量不足，无法添加该副露';render();return}
+   az.melds=[...az.melds,{type:size===3?'pong':'gang',tiles:Array(size).fill(i)}];
    render();return;
   }
   if(used[i]>=4){az.err=label(i)+' 已有 4 张，无法再添加';render();return}
@@ -90,6 +95,7 @@ function analyzerAction(a,i){
   const inp=$('#azText');
   const raw=(inp?inp.value:az.text)||'';
   const parsed=parseTileInput(raw);
+  if(/[^1-9万条筒索饼mwsptb\s,，、]/i.test(raw)){az.err='含无法识别的字符，请仅输入 1–9 和花色';render();return}
   if(/[1-9]\s*$/.test(raw.trim())){az.err='末尾数字缺少花色（请在最后加上 万/条/筒 或 m/s/p）';render();return}
   const maxClosed=14-az.melds.length*3;
   if(!parsed.length||parsed.length>maxClosed){az.err='请按如“34689万 11247788条”输入 1~'+maxClosed+' 张手牌';render();return}
@@ -101,36 +107,18 @@ function analyzerAction(a,i){
  }
 }
 function analyzeOpenHand(hand,melds,missing,river){
- const mCount=melds.length;
- const suitsLeft=[0,1,2].filter(s=>s!==missing);
- const vis=hand.concat(river,melds.flatMap(m=>m.tiles));
- const seen=tally(vis);
- const need=(4-mCount)*2+1;
- const calcSh=cArr=>{
-  const [s0,s1]=suitsLeft.map(s=>suitScore(cArr.slice(s*9,s*9+9)));
-  let keep=0;for(let i=0;i<=need;i++)if(i<10&&need-i<10)keep=Math.max(keep,s0[i]+s1[need-i]);
-  return (13-mCount*3)-keep;
- };
- if(hand.length===13-mCount*3){
-  const sh=calcSh(tally(hand));
-  const ws=sh===0?waits(hand,vis,missing):[];
+ const extra=melds.flatMap(m=>m.tiles),fixed=melds.length;
+ const known=river.concat(extra);
+ if(hand.length===13-fixed*3){
+  const sh=distance(tally(hand),[0,1,2].filter(s=>s!==missing),fixed);
+  const ws=sh===0?waits(hand,hand.concat(known),missing):[];
   return {kind:'wait',sh,ws};
  }
- const ranked=[...new Set(hand)].map(tile=>{
-  const cc=tally(without(hand,tile));
-  const sh=calcSh(cc);
-  const draws=[];let total=0;
-  for(let t=0;t<27;t++){
-   if(seen[t]>=4||Math.floor(t/9)===missing)continue;
-   cc[t]++;
-   if(calcSh(cc)<sh){draws.push([t,4-seen[t]]);total+=4-seen[t];}
-   cc[t]--;
-  }
-  return {tile,sh,draws,total};
- }).sort((a,b)=>a.sh-b.sh||b.total-a.total);
- return {kind:'discard',ranked};
+ if(splitWin(hand))return {kind:'win',fan:evaluateFan(hand,{open:true,extra,jingou:fixed===4})};
+ return {kind:'discard',ranked:analyze(hand,missing,known,fixed)};
 }
 function analyzerView(){
+ if(lab)return labView();
  const mCount=az.melds.length;
  const expected13=13-mCount*3, expected14=14-mCount*3;
  const allHandTiles=az.hand.concat(az.melds.flatMap(m=>m.tiles));
@@ -141,11 +129,13 @@ function analyzerView(){
  azLastReport='';
 
  // 1. 开局 13 张三门定缺评估
- if(mCount===0&&az.hand.length===13&&suitsUsedCount===3){
+ if(Math.max(...azAllUsed())>4||az.hand.length>expected14){
+  analysisHtml='<p class="az-err">牌数超过上限，请检查副露是否重复录入，或移除多余手牌。</p>';
+ }else if(mCount===0&&az.hand.length===13&&suitsUsedCount===3){
   const evs=rankMissingSuits(az.hand);
   azLastReport='【开局定缺评估】手牌：'+az.hand.map(label).join(' ')+'\n推荐缺：'+suits[evs[0].s]+'（'+evs[0].cnt+'张，'+evs[0].tag+'）\n对比：'+evs.map(e=>'缺'+suits[e.s]+'='+e.cnt+'张/'+e.tag+'/成本'+e.cost).join('；');
   analysisHtml='<div class="az-result"><h3>开局 13 张三门定缺评估 · 推荐缺【'+suits[evs[0].s]+'】</h3>'
-   +'<p>已修正为面子质量综合评估（不再双重计算缺门张数），避免误拆 3 张顺刻：</p>'
+   +'<p>成本综合张数、成组与搭子质量，分数仅供开局参考。</p>'
    +'<table><tr><th>定缺门</th><th>张数</th><th>牌型评估</th><th>综合成本（越低越优）</th></tr>'
    +evs.map((e,idx)=>'<tr><td><b>'+(idx===0?'★ ':'')+'缺'+suits[e.s]+'</b></td><td>'+e.cnt+'</td><td>'+e.tag+'</td><td>'+e.cost+'</td></tr>').join('')
    +'</table></div>';
@@ -153,20 +143,22 @@ function analyzerView(){
   // 2. 副露（已碰/杠）手牌复盘
   const res=analyzeOpenHand(az.hand,az.melds,az.missing,az.river);
   const extra=az.melds.flatMap(m=>m.tiles);
-  if(res.kind==='wait'){
+  if(res.kind==='win'){
+   azLastReport='【副露已胡牌】'+res.fan.tags.join(' + ')+' · '+res.fan.fan+' 番';
+   analysisHtml='<div class="az-result"><h3>'+azLastReport+'</h3>'+groupText([...az.melds.map(m=>m.tiles),...splitWin(az.hand)])+'</div>';
+  }else if(res.kind==='wait'){
    azLastReport='【副露听牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n进度：'+(res.sh===0?(res.ws.length?'听 '+res.ws.map(w=>label(w.t)+'×'+w.n).join('、'):'死听'):res.sh+'向听');
    analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· '+(res.sh===0?(res.ws.length?'已听牌！':'死听（无未见胡张）'):res.sh+' 向听')+'</h3>'
     +(res.ws.length?'<p><b>全部听口（共 '+countOuts(res.ws)+' 张未见）：</b></p><div class="draw-bar">'+miniDraws(res.ws.map(w=>[w.t,w.n]))+'</div>'
      +res.ws.map(w=>{const f=evaluateFan([...az.hand,w.t],{open:true,extra,jingou:mCount===4&&az.hand.length===1});return '<p>胡 '+label(w.t)+'（余 '+w.n+' 张）<em class="fan-tag">'+f.tags.join('·')+' '+f.fan+'番×'+f.mult+'</em>　'+groupText(w.groups)+'</p>'}).join(''):'')+'</div>';
   }else{
    const top=res.ranked[0], bestList=res.ranked.filter(r=>r.sh===top.sh&&r.total===top.total);
-   const alt=res.ranked.find(r=>!(r.sh===top.sh&&r.total===top.total)&&r.sh===top.sh);
-   azLastReport='【副露切牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
-   analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· 推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
+   azLastReport='【副露切牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n速度优先推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
+   analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· 速度优先推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
     +'<p>最优达 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
     +'<div class="draw-bar">'+miniDraws(top.draws)+'</div>'
-    +(alt?diffDrawsHtml(top,alt):'')
-    +'<details open><summary>全部出牌对比</summary><table><tr><th>打出</th><th>向听</th><th>进张</th><th>有效牌 × 未见数</th></tr>'
+    +routePanel(res.ranked)
+    +'<details><summary>全部出牌对比</summary><table><tr><th>打出</th><th>向听</th><th>进张</th><th>有效牌 × 未见数</th></tr>'
     +res.ranked.map(r=>'<tr><td><b>'+label(r.tile)+'</b></td><td>'+shText(r)+'</td><td>'+r.total+'</td><td>'+r.draws.map(([t,n])=>label(t)+'×'+n).join('　')+'</td></tr>').join('')+'</table></details></div>';
   }
  }else if(az.hand.length===13&&!hasMissInHand){
@@ -187,23 +179,13 @@ function analyzerView(){
    const ranked=analyze(az.hand,az.missing,az.river);
    const top=ranked[0];
    const bestList=ranked.filter(r=>r.sh===top.sh&&r.total===top.total);
-   const alt=ranked.find(r=>!(r.sh===top.sh&&r.total===top.total)&&r.sh===top.sh);
-   const savedQ=q;
-   q={hand:az.hand,river:az.river,missing:az.missing};
-   let step2Html='';
-   if(top.sh===1){
-    const top3=ranked.filter(r=>r.sh===1).slice(0,3).map(r=>({r,stat:evalStep2(r)}));
-    step2Html='<div class="lesson"><b>一向听再看一步（好形率与听后均胡）</b>'+top3.map(({r,stat})=>'<p>打 <b>'+label(r.tile)+'</b>：进听 '+r.total+' 张 · 好形率 <b>'+stat.goodRate+'%</b> · 听后均胡 <b>'+stat.avgOuts.toFixed(1)+' 张</b></p>').join('')+'</div>';
-   }
-   q=savedQ;
-   azLastReport='【14张牌效分析】手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+(az.river.length?'，已见牌河：'+az.river.map(label).join(' '):'')+'\n推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
-   analysisHtml='<div class="az-result"><h3>分析结果（14 张）· 推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
+   azLastReport='【14张牌效分析】手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+(az.river.length?'，已见牌河：'+az.river.map(label).join(' '):'')+'\n速度优先推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
+   analysisHtml='<div class="az-result"><h3>分析结果（14 张）· 速度优先推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
     +'<p>最优达 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
     +'<div class="draw-bar">'+miniDraws(top.draws)+'</div>'
-    +(alt?diffDrawsHtml(top,alt):'')
+    +routePanel(ranked)
     +'<div class="lesson">'+structure(without(az.hand,top.tile),top.sh)+'</div>'
-    +step2Html
-    +'<details open><summary>全部出牌对比</summary><table><tr><th>打出</th><th>向听</th><th>进张</th><th>有效牌 × 未见数</th></tr>'
+    +'<details><summary>全部出牌对比</summary><table><tr><th>打出</th><th>向听</th><th>进张</th><th>有效牌 × 未见数</th></tr>'
     +ranked.slice(0,14).map(r=>'<tr><td><b>'+label(r.tile)+'</b></td><td>'+shText(r)+'</td><td>'+r.total+'</td><td>'+r.draws.map(([t,n])=>label(t)+'×'+n).join('　')+'</td></tr>').join('')+'</table></details></div>';
   }
  }else if(hasMissInHand){
@@ -213,31 +195,36 @@ function analyzerView(){
  }
 
  const used=azAllUsed();
+ const invalidMeld=az.melds.some(m=>Math.floor(m.tiles[0]/9)===az.missing);
+ const canExplore=!invalidMeld&&Math.max(...used)<=4&&(az.hand.length===expected13||hasMissInHand&&az.hand.length===expected14);
  const picker=[0,1,2].map(s=>'<div class="az-suit"><small>'+suits[s]+'子</small><div class="waitgrid">'
   +Array.from({length:9},(_,r)=>{const t=s*9+r;return button('azadd'+t,face(t)+(used[t]?'<b class="cnt-badge">'+used[t]+'</b>':''),'tile'+(used[t]>=4?' full-tile':''),'aria-label="'+label(t)+'"')}).join('')
   +'</div></div>').join('');
 
  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
  return '<section class="panel analyzer"><h2>实战手牌复盘分析台</h2>'
-  +'<p>支持<strong>门清与副露（碰/杠）</strong>复盘、<strong>13 张三门定缺评估</strong>、<strong>独有进张对比</strong>、一向听好形率与清一色带根番数（不含带幺九/将对）。</p>'
+  +(replaySource!=null?button('azreturn',replaySource===6?'← 返回沙盘战报':'← 返回训练','classlink'):'')
+  +'<p>输入手牌，或点下方牌面录入。自己的碰杠单独添加，已见区只录弃牌和其他玩家的副露。</p>'
   +'<div class="az-controls">'
   +'<div class="az-input-row"><input id="azText" type="text" placeholder="快捷粘贴：如 34689万 11247788条 或 123m456s789p" value="'+esc(az.text)+'">'+button('azparse','解析填入','chosen')+(azLastReport?button('azcopy','复制报告','chosen'):'')+'</div>'
   +'<div class="az-bar">'
   +button('azmode0','录入：手牌 ('+az.hand.length+'/'+expected14+')',az.target==='hand'?'primary mini-cta':'chosen')
   +button('azmode2','录入：碰副露 ('+mCount+'/4)',az.target==='meld'?'primary mini-cta':'chosen')
+  +button('azmode3','录入：杠副露',az.target==='gang'?'primary mini-cta':'chosen')
   +button('azmode1','录入：已见牌河 ('+az.river.length+')',az.target==='river'?'primary mini-cta':'chosen')
   +'<span class="az-miss-grp">定缺：'+[0,1,2].map(s=>button('azmiss'+s,suits[s],az.missing===s?'chosen':'')).join('')+'</span>'
   +button('azclear','清空','outline-dark')
   +'</div>'
-  +'<div class="az-presets"><span>经典示例：</span>'+button('azpreset0','34689万 11247788条','chosen')+button('azpreset1','清一色 14 张复合形','chosen')+button('azpreset2','碰牌副露 11 张复盘','chosen')+'</div>'
+  +'<div class="az-presets"><span>经典示例：</span>'+button('azdemo','6筒与9万 · 推演','chosen')+button('azpreset0','34689万 11247788条','chosen')+button('azpreset1','清一色 14 张复合形','chosen')+button('azpreset2','碰牌副露 11 张复盘','chosen')+'</div>'
   +(az.err?'<p class="az-err">'+az.err+'</p>':'')
   +(az.copyNote?'<p class="az-copy-ok">'+az.copyNote+'</p>':'')
   +'</div>'
-  +'<div class="az-table">'
+  +'<div id="azHand" class="az-table">'
   +(az.melds.length?'<div class="river compact-river"><small>副露（点击移除）</small>'+az.melds.map((m,i)=>button('azrmm'+i,'<span class="meld">'+m.tiles.map(t=>tile(t,'mini')).join('')+'</span>','meld-btn')).join('')+'</div>':'')
   +'<div class="river"><small>当前手牌（点击移除）</small>'+(az.hand.length?az.hand.map((t,i)=>button('azrmh'+i,face(t),'tile'+(i>0&&Math.floor(az.hand[i-1]/9)!==Math.floor(t/9)?' suit-gap':''))).join(''):'<small>点下方牌面添加手牌</small>')+'</div>'
   +(az.river.length?'<div class="river compact-river"><small>已见牌河/他家副露（点击移除）</small>'+az.river.map((t,i)=>button('azrmr'+i,face(t),'tile mini')).join('')+'</div>':'')
   +'</div>'
+  +(canExplore?button('azlab',az.hand.length===expected13?'自由推演 · 选择摸牌':'自由推演 · 先清缺','primary'):'')
   +analysisHtml
   +'<div class="az-picker">'+picker+'</div></section>';
 }
@@ -245,7 +232,7 @@ function diffDrawsHtml(bestRow,altRow){
  const u1=bestRow.draws.filter(([t])=>!altRow.draws.some(([u])=>u===t));
  const u2=altRow.draws.filter(([t])=>!bestRow.draws.some(([u])=>u===t));
  if(!u1.length&&!u2.length)return '';
- return '<div class="lesson"><b>与次优出牌的独有进张对比（打 '+label(bestRow.tile)+' vs 打 '+label(altRow.tile)+'）</b>'
+ return '<div class="lesson"><b>独有进张对比（打 '+label(bestRow.tile)+' vs 打 '+label(altRow.tile)+'）</b>'
   +'<div class="diffrow"><span>打 <b>'+label(bestRow.tile)+'</b> 独有：</span>'+(u1.length?miniDraws(u1):'无')+'</div>'
   +'<div class="diffrow"><span>打 <b>'+label(altRow.tile)+'</b> 独有：</span>'+(u2.length?miniDraws(u2):'无')+'</div></div>';
 }

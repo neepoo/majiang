@@ -35,7 +35,7 @@ function splitWin(hand){
 function waits(hand,visible,missing){
  const seen=tally(visible),list=[];
  for(let t=0;t<27;t++){
-  if(seen[t]===4||Math.floor(t/9)===missing)continue;
+  if(seen[t]>=4||Math.floor(t/9)===missing)continue;
   const groups=splitWin([...hand,t]);
   if(groups)list.push({t,n:4-seen[t],groups});
  }
@@ -130,7 +130,9 @@ function chainMissingTask(prevQ,pickedIndices,roll=random){
  const used=tally(prevQ.hand);
  const pool=[];
  for(let t=0;t<27;t++)for(let k=used[t];k<4;k++)pool.push(t);
- const received=sortHand(deal(pool,3,roll));
+ const donor=deal(pool,13,roll);
+ const give=rankMissingSuits(donor).find(x=>x.cnt>=3).s;
+ const received=sortHand(deal(donor.filter(t=>Math.floor(t/9)===give),3,roll));
  const hand=sortHand([...kept,...received]);
  const evals=rankMissingSuits(hand);
  const bestCost=evals[0].cost;
@@ -147,7 +149,7 @@ function exchangeOrMissing(level,roll,kind){
  const group=(s,digits)=>[...digits].map(d=>9*s+(flip?9-Number(d):Number(d)-1));
  const pick=arr=>arr[roll(arr.length)];
  const exchange=kind?kind==='exchange':!roll(2);
- // 实战多样化开局：0=3-3-7同张比质量，1=4-3-6散牌vs成型（含防送连张中张），2=4-4-5均衡比结构，3=3-4-6双弱门细微比较
+ // 实战多样化开局：0=3-3-7同张比质量，1=4-3-6散牌vs成型（含防送连张中张），2=4-4-5均衡比结构，3=3-3-7双弱门细微比较
  const archetype=roll(4);
  const buildRecSwap=(weak)=>{
   const ws=sortHand(weak.slice());
@@ -164,7 +166,7 @@ function exchangeOrMissing(level,roll,kind){
   return {mode:3,level,river:[],hand,exchange,answer:a,strong:b,core:c,archetype:0,recSwap:buildRecSwap(weak)};
  }
  if(archetype===1){
-  const weakStr=exchange?pick(['1459','1569','1349','1679','1789','1379','1479']):pick(['1379','1479','1369','1489','2589']);
+  const weakStr=exchange?pick(['1459','1569','1349','1679','1579','1379','1479']):pick(['1379','1479','1369','1489','2589']);
   const weak=group(a,weakStr);
   const strong=group(b,pick(['234','345','456','567','678','444','666']));
   const core=group(c,pick(['234567','123567','234556','345678','223456']));
@@ -172,7 +174,7 @@ function exchangeOrMissing(level,roll,kind){
   return {mode:3,level,river:[],hand,exchange,answer:a,strong:b,core:c,archetype:1,recSwap:buildRecSwap(weak)};
  }
  if(archetype===2){
-  const weakStr=exchange?pick(['1459','1569','1789','1379','1479','2689']):pick(['1379','1479','1369','1489','2689']);
+  const weakStr=exchange?pick(['1459','1569','1579','1379','1479','2689']):pick(['1379','1479','1369','1489','2689']);
   const weak=group(a,weakStr);
   const strong=group(b,pick(['3456','2345','4567','4456','5567','3345']));
   const core=group(c,pick(['23456','34567','12355','45677','22345']));
@@ -220,7 +222,7 @@ function special(mode,level,roll=random,kind=null){
   // 不杠时打出 picks[5] 立即听 picks[4]（龙七对 3番·8倍！）
   const before=waits(without([...quadHand,quad],picks[5]),visible,c);
   const after={discard:null,outs:waits(quadHand.filter(t=>t!==quad),visible,c)};
-  if(quadHand.length===13&&Math.max(...tally(visible))<=4&&before.length){
+  if(!splitWin(visible)&&quadHand.length===13&&Math.max(...tally(visible))<=4&&before.length){
    return {...base,hand:quadHand,t:quad,kong:true,sevenKongTrap:true,keepDiscard:picks[5],before,after,answer:0};
   }
  }
@@ -228,25 +230,8 @@ function special(mode,level,roll=random,kind=null){
  if(!kong&&roll(100)<35){
   const target=roll(2);
   const suitsLeft=[0,1,2].filter(s=>s!==c);
-  const openSh1=(h10)=>{
-   const cc=tally(h10);
-   const [s0,s1]=suitsLeft.map(s=>suitScore(cc.slice(s*9,s*9+9)));
-   let keep=0;
-   for(let i=0;i<=7;i++)keep=Math.max(keep,s0[i]+s1[7-i]);
-   return 10-keep;
-  };
-  const countDraws=(h,sh,isOpen,vis)=>{
-   const seen=tally(vis), cc=tally(h);
-   let d=0;
-   for(let x=0;x<27;x++){
-    if(seen[x]>=4||Math.floor(x/9)===c)continue;
-    cc[x]++;
-    const nsh=isOpen?openSh1(h.concat(x)):distance(cc,suitsLeft);
-    if(nsh<sh)d+=4-seen[x];
-    cc[x]--;
-   }
-   return d;
-  };
+  const openSh1=h=>distance(tally(h),suitsLeft,1);
+  const countDraws=(h,isOpen,vis)=>drawProgress(tally(h),c,tally(vis),isOpen?1:0).total;
   for(let attempt=0;attempt<300;attempt++){
    const runA=()=>{const n=roll(7)+1;return group(a,''+n+(n+1)+(n+2))};
    const runB=()=>{const n=roll(7)+1;return group(b,''+n+(n+1)+(n+2))};
@@ -268,12 +253,12 @@ function special(mode,level,roll=random,kind=null){
     const afterH=without(rest,d);
     const sh=openSh1(afterH);
     const outs=sh===0?waits(afterH,visible,c):[];
-    const draws=sh===0?countOuts(outs):countDraws(afterH,sh,true,visible);
+    const draws=sh===0?countOuts(outs):countDraws(afterH,true,visible);
     return {discard:d,sh,outs,draws};
    }).sort((u,v)=>u.sh-v.sh||v.draws-u.draws)[0];
-   const passDraws=countDraws(hand,beforeSh,false,visible);
+   const passDraws=countDraws(hand,false,visible);
    const ans=Number(bestDiscard.sh<beforeSh);
-   if(ans!==target)continue;
+   if(ans!==target||ans&&!bestDiscard.draws)continue;
    if(!ans&&bestDiscard.draws>=passDraws-2)continue;
    return {...base,hand,t:pt,kong:false,midPong:true,beforeSh,passDraws,before,after:{discard:bestDiscard.discard,sh:bestDiscard.sh,outs:bestDiscard.outs,draws:bestDiscard.draws},answer:ans};
   }

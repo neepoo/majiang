@@ -30,8 +30,15 @@ function suitScore(counts) {
   cache.set(key,out);
   return out;
 }
-function distance(c, suits){
+function distance(c, suits, fixed=0){
   const [a,b]=suits.map(i=>suitScore(c.slice(i*9,i*9+9)));
+  if(fixed){
+    // 碰杠每副占一个面子。开副露后不再计算七对路线。
+    const need=9-fixed*2;
+    let keep=0;
+    for(let i=0;i<=need;i++)keep=Math.max(keep,a[i]+b[need-i]);
+    return 13-fixed*3-keep;
+  }
   // 四川七对允许四张相同的牌作两对。
   let keep=2*c.reduce((sum,n)=>sum+Math.floor(n/2),0);
   keep+=Math.min(7-keep/2,c.filter(n=>n%2).length);
@@ -43,24 +50,28 @@ function tally(tiles){
   for(const t of tiles) c[t]++;
   return c;
 }
-function analyze(hand,missing,river=[]){
+function drawProgress(c,missing,visible,fixed=0){
   const suits=[0,1,2].filter(i=>i!==missing);
-  const c=tally(hand), visible=tally(hand.concat(river));
+  const sh=distance(c,suits,fixed),draws=[];
+  let total=0;
+  visible.forEach((n,t)=>{
+    if(n>=4||Math.floor(t/9)===missing)return;
+    c[t]++;
+    if(distance(c,suits,fixed)<sh){
+      draws.push([t,4-n]);
+      total+=4-n;
+    }
+    c[t]--;
+  });
+  return {sh,draws,total};
+}
+function analyze(hand,missing,river=[],fixed=0){
+  const c=tally(hand),visible=tally(hand.concat(river));
   return [...new Set(hand)].map(tile=>{
     c[tile]--;
-    const sh=distance(c,suits), draws=[];
-    let total=0;
-    visible.forEach((n,t)=>{
-      if(n===4||Math.floor(t/9)===missing) return;
-      c[t]++;
-      if(distance(c,suits)<sh){
-        draws.push([t,4-n]);
-        total+=4-n;
-      }
-      c[t]--;
-    });
+    const progress=drawProgress(c,missing,visible,fixed);
     c[tile]++;
-    return {tile,sh,draws,total};
+    return {tile,...progress};
   }).sort((a,b)=>a.sh-b.sh||b.total-a.total);
 }
 const firstHand=[0,1,2,3,4,5,7,19,20,21,22,22,23,26];
@@ -153,7 +164,10 @@ function rankMissingSuits(hand){
     const remSuits=[0,1,2].filter(x=>x!==s);
     const rem=hand.filter(t=>Math.floor(t/9)!==s);
     const sh=distance(tally(rem),remSuits);
-    const melds=Math.floor(normVal/3);
+    // 仅完整顺刻计为面子，成搭分数不能折算面子数。
+    const score=suitScore(sc);
+    let melds=0;
+    for(let m=1;m<=4;m++)if(score[m*2]===3*m)melds=m;
     const tag=cnt===0?'空门':melds>=1?melds+'组面子':pairs>=1?pairs+'对子':normVal>=1.2?'含好搭':'多为散牌';
     return {s,cnt,val:Number(val.toFixed(2)),cost,sh,tag};
   }).sort((u,v)=>u.cost-v.cost||u.cnt-v.cnt);
