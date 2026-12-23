@@ -203,7 +203,7 @@ function analyzerView(){
 
  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
  return '<section class="panel analyzer"><h2>实战手牌复盘分析台</h2>'
-  +(replaySource!=null?button('azreturn',replaySource===6?'← 返回沙盘战报':'← 返回训练','classlink'):'')
+  +(replaySource!=null?button('azreturn',replaySource===8?'← 返回对局复盘':replaySource===6?'← 返回沙盘战报':'← 返回训练','classlink'):'')
   +'<p>输入手牌，或点下方牌面录入。自己的碰杠单独添加，已见区只录弃牌和其他玩家的副露。</p>'
   +'<div class="az-controls">'
   +'<div class="az-input-row"><input id="azText" type="text" placeholder="快捷粘贴：如 34689万 11247788条 或 123m456s789p" value="'+esc(az.text)+'">'+button('azparse','解析填入','chosen')+(azLastReport?button('azcopy','复制报告','chosen'):'')+'</div>'

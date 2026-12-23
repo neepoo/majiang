@@ -35,7 +35,7 @@ const examples=[
 ];
 function stageIntro(){
  const i=q.stage;
- return '<div class="stagehead"><b>第 '+(i+1)+' 关 · '+stages[i][2]+'</b><p>'+stages[i][3]+'</p><details><summary>先学一例</summary><p>'+examples[i]+'</p></details>'+button('page4','查看学习路线','chosen')+'</div>';
+ return '<div class="stagehead"><b>第 '+(i+1)+' 关 · '+stages[i][2]+'</b><p>'+stages[i][3]+'</p><details><summary>先学一例</summary><p>'+examples[i]+'</p></details>'+'<div class="stage-actions">'+button('page4','学习路线','chosen')+button('page9','今日计划','chosen')+'</div>'+'</div>';
 }
 function stageStats(i){
  const a=progressData[i]||[];
@@ -45,44 +45,44 @@ function stageStats(i){
 function recordStage(l){
  const i=l.q.stage;
  if(i==null||l.retry)return;
- progressData[i]=[l.ok&&!l.assisted,...(progressData[i]||[])].slice(0,5);
+ progressData[i]=[independent(l),...(progressData[i]||[])].slice(0,5);
  try{localStorage.setItem('quetang-course',JSON.stringify(progressData))}catch{saved=false}
 }
 function weeklyTrend(){
  const days=Array.from({length:7},(_,i)=>dayText(dayNumber()-6+i));
  const data=days.map(d=>logs.filter(l=>!l.retry&&!l.q.fromSim&&date(l.time)===d));
  const points=data.map((a,i)=>{
-  const pct=a.length?Math.round(100*a.filter(l=>l.ok&&!l.assisted).length/a.length):null;
+  const pct=a.length?Math.round(100*a.filter(l=>independent(l)).length/a.length):null;
   const x=40+i*70,y=119-(pct||0)*.89;
   return {x,y,pct,day:days[i].slice(5).replace('-','/')};
  });
  const line=points.filter(p=>p.pct!=null).map(p=>p.x+','+p.y).join(' ');
- return '<div class="trend"><b>近七天 · 新题独立正确率</b><svg role="img" aria-label="近七天新题独立正确率折线图" viewBox="0 0 500 157"><path d="M15 30H485M15 74H485M15 119H485" stroke="#dce3d9"/><polyline points="'+line+'" fill="none" stroke="#178463" stroke-width="3"/>'+points.map(p=>'<text x="'+p.x+'" y="146">'+p.day+'</text>'+(p.pct==null?'<text x="'+p.x+'" y="107">—</text>':'<circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="#11654f"/><text x="'+p.x+'" y="'+(p.y-11)+'">'+p.pct+'%</text>')).join('')+'</svg><small>包含随机题、每日题与课程新题。看提示后答对不计为独立答对，横线表示未练。</small></div>';
+ return '<div class="trend"><b>近七天 · 新题独立正确率</b><svg role="img" aria-label="近七天新题独立正确率折线图" viewBox="0 0 500 157"><path d="M15 30H485M15 74H485M15 119H485" stroke="#dce3d9"/><polyline points="'+line+'" fill="none" stroke="#178463" stroke-width="3"/>'+points.map(p=>'<text x="'+p.x+'" y="146">'+p.day+'</text>'+(p.pct==null?'<text x="'+p.x+'" y="107">—</text>':'<circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="#11654f"/><text x="'+p.x+'" y="'+(p.y-11)+'">'+p.pct+'%</text>')).join('')+'</svg><small>包含随机题、每日题与课程新题。提示或超时后答对不计为独立答对，横线表示未练。</small></div>';
 }
 function course(){
  const progress=stages.map((_,i)=>stageStats(i));
  const next=progress.findIndex(s=>!s.pass);
  const records=logs.filter(l=>!l.retry&&l.q.stage!=null);
- const rate=a=>a.length?Math.round(a.filter(l=>l.ok&&!l.assisted).length/a.length*100)+'%':'—';
+ const rate=a=>a.length?Math.round(a.filter(l=>independent(l)).length/a.length*100)+'%':'—';
  const quick=[
   ['page5','牌理课堂 36 节'],
   ['stage14','判断向听'],['stage15','三向听'],['stage16','两向听'],
   ['stage17','一向听'],['stage18','选听口'],['stage19','比期望'],
-  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉'],['stage23','向听倒退']
+  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉'],['stage23','向听倒退'],...stages.slice(24).map(([m],k)=>['stage'+(24+k),allModes[m]])
  ];
  return `<section class="panel course"><h2>学习路线</h2>
  <div class="quickbar">${quick.map(([a,t])=>button(a,t,'chosen')).join('')}</div>
- <p>已通过 ${progress.filter(s=>s.pass).length} / ${stages.length} 关　·　每关最近 5 道新题，独立答对 4 道即通过。提示、重练不计入独立答对。</p>
+ <p>已通过 ${progress.filter(s=>s.pass).length} / ${stages.length} 关　·　每关最近 5 道新题，独立答对 4 道即通过。提示、超时、重练不计入独立答对。</p>
  <p>课程独立正确率　此前 10 题 ${rate(records.slice(10,20))} → 最近 10 题 ${rate(records.slice(0,10))}</p>
  ${button('stage'+(next<0?0:next),next<0?'从头复习':'继续第 '+(next+1)+' 关 · '+stages[next][2],'primary')}
  ${stages.map((s,i)=>'<div class="entry"><span><b>'+(i+1)+'　'+s[2]+'</b><small>'+s[3]+'</small><small>'+(progress[i].pass?'已通过':'已练 '+progress[i].n+'/5')+' · 独立答对 '+progress[i].hits+' 题</small></span>'+button('stage'+i,progress[i].pass?'复习':'练习','chosen')+'</div>').join('')}</section>`;
 }
-function launchStage(i){
- const [m,l,,,kind]=stages[i];
+function launchStage(i,level){
+ const [m,base,,,kind]=stages[i],l=level??base;
  const recent=logs.filter(r=>r.q.stage===i).slice(0,5);
  let task,attempts=0;
- do{task=i===23?retreatTask():m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
- while(++attempts<25&&recent.some(r=>JSON.stringify(r.q.scores||r.q.hand||r.q.river)===JSON.stringify(task.scores||task.hand||task.river)));
+ do{task=m>=13?tableTask(m,l):m>=10?sequenceTask(m,l):i===23?retreatTask():m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
+ while(++attempts<(m>=9?3:25)&&recent.some(r=>JSON.stringify(r.q.scores||r.q.hand||r.q.river)===JSON.stringify(task.scores||task.hand||task.river)));
  start(m,l,null,{...task,stage:i});
 }
 function launchDay(day,again=false){
@@ -98,7 +98,7 @@ function dailyHeader(){
  return '<div class="calendar">'+Array.from({length:7},(_,i)=>{
   const day=now-6+i;
   const record=logs.find(l=>l.q.day===day&&!l.retry&&!outdated(l.q));
-  return button('day'+day,'<b>'+(i===6?'今天':'周'+'一二三四五六日'[weekday(day)])+'</b><small>'+dayText(day).slice(5).replace('-','/')+'</small><small>'+(record?(record.ok?'已答对':'需复习'):'未练')+'</small>',q.day===day?'chosen':'');
+  return button('day'+day,'<b>'+(i===6?'今天':'周'+'一二三四五六日'[weekday(day)])+'</b><small>'+dayText(day).slice(5).replace('-','/')+'</small><small>'+(record?(independent(record)?'已答对':'需复习'):'未练')+'</small>',q.day===day?'chosen':'');
  }).join('')+'</div><p class="dailyTitle">'+dayText(q.day)+'　·　'+topics[weekday(q.day)]+'　·　北京时间零点更新</p>';
 }
 const summaryOuts=a=>a.length?a.map(w=>label(w.t)+'×'+w.n).join('、')+'，共 '+countOuts(a)+' 张':'没有可立即胡的未见牌';

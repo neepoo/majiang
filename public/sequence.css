@@ -1,0 +1,21 @@
+.seq{max-width:940px;margin:auto}
+.seq-focus{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin:8px auto 16px}
+.lesson button[data-action^="seqexplore"]{margin:8px 0 20px;padding:8px 12px}
+.seq .seq-step{color:var(--gold);display:block;font-weight:bold;margin:8px auto}
+.seq .actions{margin-top:20px}
+.seq-options{flex-wrap:wrap}
+.seq-prev{color:var(--gold);font-size:14px}
+.seq-visible{margin:12px auto 18px}
+.seq-visible .tile{width:clamp(24px,3vw,34px)}
+.feedback .seq-hand,.seq .seq-hand{max-width:100%;margin:18px auto 26px}
+.feedback .seq-hand .tile{width:min(6%,46px)}
+.seq .seq-hand .tile{width:min(6.5%,60px)}
+.seq .seq-hand span.tile:hover,.feedback .seq-hand .tile:hover{transform:none}
+@media(max-width:720px){
+ .seq-options button{flex:1 0 20%;padding:7px 2px}
+ .seq-focus{gap:4px}
+ .seq-focus .mini-btn{padding:6px}
+ .feedback .seq-hand .tile,.seq .seq-hand .tile{width:100%}
+ .seq-visible .tile{width:10.6%}
+ .seq .seq-hand,.feedback .seq-hand{max-width:350px}
+}

@@ -6,6 +6,10 @@
 <title>雀习堂 · 成都麻将训练场</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="growth.css">
+<link rel="stylesheet" href="sequence.css">
+<link rel="stylesheet" href="table.css">
+<link rel="stylesheet" href="replay.css">
 <script defer src="engine.js"></script>
 <script defer src="art.js"></script>
 <script defer src="lessons.js"></script>
@@ -15,6 +19,10 @@
 <script defer src="real.js"></script>
 <script defer src="analyzer.js"></script>
 <script defer src="routes.js"></script>
+<script defer src="sequence.js"></script>
+<script defer src="table.js"></script>
+<script defer src="replay.js"></script>
+<script defer src="growth.js"></script>
 <script defer src="backup.js"></script>
 <script defer src="app.js"></script>
 </head>
@@ -24,18 +32,20 @@
 <nav></nav><button id="help">训练指南</button>
 </div></header>
 <main class="wrap">
-<div class="intro"><h1>成都麻将训练场</h1><div>血战到底 <b>·</b> 换三张 <b>·</b> 定缺 <b>·</b> 4人沙盘 <b>·</b> 复盘台 <b>·</b> 防守查叫</div></div>
+<div class="intro"><h1>成都麻将训练场</h1><div>血战到底 <b>·</b> 换三张 <b>·</b> 定缺 <b>·</b> 实战进阶 <b>·</b> V2.3.2</div></div>
 <div id="content"></div>
 </main>
 <dialog closedby="any" aria-labelledby="guide-title"><button id="close" aria-label="关闭">×</button><h2 id="guide-title">训练指南</h2>
-<p>先看「牌理课堂」36 节打牢概念，再沿 24 关学习路线闯关，最后用「4人血战沙盘」练实战节奏、用「复盘分析台」拆解自己真打输过的牌。</p>
-<p>每日提分菜单：1 道每日一题 + 4 道牌效（可开 8 秒/12 秒限时）+ 4 道薄弱专项 + 错题本复练 + 2 局 4人血战沙盘。</p>
-<h3>V2.2 · 路线推演</h3>
+<p>先看「牌理课堂」36 节打牢概念，再沿 29 关学习路线闯关，最后用「4人血战沙盘」练实战节奏、用「复盘分析台」拆解自己真打输过的牌。</p>
+<h3>V2.3 · 实战进阶</h3>
+<p>从「今日计划」开始。先练记牌算牌和多向听，再做同手对照、连续三巡与攻防题。沙盘结束后，从「对局复盘」回到当时的桌面，先选再看解析。</p>
+<p>看过提示或超时的答题单独标记。错题按北京时间在第 1、3、7、14 天安排复习，提前答对不跳级。到期连续独立答对 4 次即掌握。</p>
+<h3>路线推演</h3>
 <p>在复盘分析台输入手牌，选择两张不同的出牌，切换路线分别摸打。第 24 关练保听与退听。两摸自摸概率只看未见牌，不代表实战胜率。</p>
 <h3>规则口径</h3>
 <p>血战到底（换三张、定缺、刮风下雨、查花猪、查大叫、死听提示）。番型仅计：清一色（2番）、七对（2番）、龙七对（2番+根）、对对胡（1番）、金钩钓（1番）、带根（每根+1番）、平胡（0番）。<strong>不含带幺九与将对。</strong></p>
 <h3>数据与备份</h3>
-<p>所有题目、沙盘战绩、课程进度和错题仅保存在当前浏览器，可在「训练记录」页随时导出/导入 JSON 备份。导入前会检查格式，确认后替换本地学习数据。</p>
+<p>训练记录、沙盘战绩、公开牌局回放和课程进度仅保存在当前浏览器，可在「训练记录」页随时导出/导入 JSON 备份。导入前会检查格式，确认后替换本地学习数据。</p>
 <small>支持双击手牌直接打出、Enter 确认/下一题、数字键快选选项。</small>
 </dialog>
 </body></html>

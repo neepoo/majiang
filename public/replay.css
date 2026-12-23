@@ -1,0 +1,32 @@
+/* 战报、对局档案与关键巡 */
+.coach-tip.review{background:#0d4836;color:#ffdfa0}
+.replay-rule{font-size:13.5px;color:#cce6da}
+.rep-head,.rep-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rep-head{justify-content:space-between}
+.rep-head h2,.rep-actions .primary{margin:0}
+.rep-home .entry{gap:12px;flex-wrap:wrap}
+.rep-home .entry>span:first-child{flex:1;min-width:130px}
+.rep-home .entry .rep-actions{flex-wrap:wrap;justify-content:flex-end}
+.rep-home .entry .rep-actions button{white-space:nowrap;min-height:38px}
+.rep-desk h2{margin:20px 0 5px}
+.rep-desk .options:empty{display:none}
+.rep-desk .sim-hand{margin:26px auto 32px}
+.rep-desk .tile:disabled{opacity:.4}
+.rep-desk .tile.selected:disabled{opacity:1}
+.rep-desk .seat-head{font-size:14px}
+.rep-log{margin:20px auto;text-align:left;font-size:14px}
+.rep-log ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));padding:0;list-style-position:inside;gap:6px;max-height:270px;overflow:auto}
+.rep-log li{border-radius:6px;background:#073c31;padding:4px 8px}
+.rep-log li::marker{color:var(--gold)}
+.rep-feedback{scroll-margin-top:20px}
+.rep-feedback p{line-height:1.8}
+.rep-feedback .outline{margin:8px auto}
+@media(max-width:720px){
+ .rep-home .entry .rep-actions{width:100%;justify-content:flex-start}
+ .rep-home .entry .rep-actions button{flex:1}
+ .rep-desk .seat-card{min-height:0}
+ .rep-desk .seat-head,.rep-desk>p{font-size:12px}
+ .rep-desk .seat-river .tile.xs{width:22px}
+ .rep-log ol{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .rep-log li{font-size:12px}
+}

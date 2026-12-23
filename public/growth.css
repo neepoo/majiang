@@ -1,0 +1,72 @@
+/* 延续牌桌的玉色与米色，在首页把单题、专项和实战入口分开。 */
+.studybar.homebar{gap:8px}
+.studybar.homebar .todaylink{color:#fffbf2;background:#134f43;border-color:#134f43;box-shadow:0 3px 8px #0d5e4521}
+.advanced{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:5px;gap:4px;border:1px solid #cbdbd0;background:#e2ebe3e6;border-radius:12px;margin-top:-5px}
+.advanced button{color:#145843;border-radius:8px;min-height:34px;font-weight:bold;font-size:14px}
+.advanced button:hover,.advanced button:focus-visible{background:#fffdf6}
+.advanced button+button{border-left:1px solid #c6d8c9}
+.reviewdue,.assisted{color:#ffdd9d}
+.entry .when{color:#106549}
+.panel>.entry>button{flex-shrink:0}
+.diagnostic>summary,.sim-summary-card summary{color:#165a45;font-weight:bold}
+.sim-summary-card p,.plan>p{color:#465f56;font-size:14px}
+.sim-summary-card .quickbar{margin-bottom:0}
+.profilebox{margin:22px 0}
+.profilebox>h3,.plan h3{color:#114c3d;font-size:20px;margin:8px 0 2px}
+.profilebox small,.plan small{color:#516a61;line-height:1.5}
+.skills{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.skill{display:flex;flex-direction:column;min-width:0;padding:14px;background:#f1f6ef;border:1px solid #e0e8db;border-radius:12px;gap:8px}
+.skill>div,.planhead,.planstart{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.skill>div>strong{font:700 21px/1.1 system-ui,sans-serif;color:#156044}
+.skill p{font-size:13px;line-height:1.55;margin:0;color:#55675c;overflow-wrap:anywhere}
+.skill button{font-size:13.5px;font-weight:bold;justify-content:start;color:#125e49;margin-top:auto;padding:5px 0;gap:4px}
+.skill .icon{width:14px;height:14px}
+.plan{max-width:980px;margin-inline:auto}
+.planhead h2{margin:3px 0 0}
+.planstart{border-radius:14px;color:#fffdf4;background:linear-gradient(120deg,#164d40,#14634d);padding:18px;margin:16px 0 24px}
+.planstart b{display:block;font-size:18px;margin-bottom:3px}
+.planstart small{color:#c4e5d8}
+.planstart .chosen{border-radius:9px;padding:9px 15px;color:#3a2a0f;background:#f5d394;flex:none}
+.planline{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:24px;margin-top:10px;padding:10px 0;border-top:1px solid #dee4d8}
+.planline small{display:block}
+.planline button{min-height:34px;min-width:70px;background:#f4f8ef;color:#135a45;border-color:#b7cdc0}
+.planline>span:nth-child(2){font:600 14px system-ui;color:#195441}
+@media(max-width:1000px){
+ .skills{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .studybar.homebar{display:grid;grid-template-columns:1.23fr 1fr 1fr 1fr;gap:4px}
+ .studybar.homebar button{margin:0;padding:3px;font-size:12px}
+ .studybar.homebar .icon{display:none}
+ .specials{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+ .specials button{grid-column:span 2;min-height:36px;padding:5px 2px}
+ .specials button:nth-child(-n+4){grid-column:span 3}
+ .advanced{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px}
+ .advanced button{font-size:12.5px;min-height:32px}
+ .advanced button:nth-child(4){border-left:0}
+ .advanced button:nth-child(n+4){border-top:1px solid #c6d8c9}
+ .skill{padding:10px;gap:7px}
+ .skills{gap:7px}
+ .skill>div{flex-wrap:wrap;font-size:14px;gap:3px}
+ .skill>div>strong{font-size:16px}
+ .skill small,.skill p{font-size:12px}
+ .planstart{padding:12px}
+ .planstart b{font-size:15px}
+ .planstart .chosen{padding:9px 12px;font-size:13px}
+ .planline{gap:9px;font-size:14px}
+ .planline button{min-width:0;padding-inline:10px}
+ .planline small{font-size:12px}
+ .entry{gap:7px;font-size:14px}
+ .entry small{white-space:normal;line-height:1.55}
+ .panel .entry button{padding:6px 10px}
+ .entry>span:first-child{min-width:0}
+}
+.stage-actions{display:flex;gap:8px}
+.stagehead button{padding:6px 14px}
+.stagehead details:not([open]){margin-bottom:9px}
+@media(max-width:720px){
+ .stagehead{padding:12px;font-size:14px}
+ .stagehead details:not([open]){float:left;line-height:33px;margin:0}
+ .stage-actions{justify-content:end}
+ .stagehead button{padding:5px 10px}
+}

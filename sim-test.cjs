@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=['engine','art','lessons','course','reader','strategy','real','analyzer']
+const src=['engine','art','lessons','course','reader','strategy','real','analyzer','routes','replay','growth']
  .map(n=>fs.readFileSync('public/'+n+'.js','utf8')).join('\n');
 const game=new Function('Math',src+`
  let logs=[],page=0,saved=true;
@@ -8,6 +8,8 @@ const game=new Function('Math',src+`
  const rand=seeded(23);
  Math.random=()=>rand(4294967296)/4294967296;
  return {get sim(){return sim},get simLogs(){return simLogs},get logs(){return logs},
+  simScorecard,simDecision,repKeyFrames,repPlayOptions,repValidChoice,validReplays,repCoach,repActionName,simSnapshot,repReceived,
+  get replays(){return replays},replayAction,get repSession(){return repSession},
   startSim,simConfirmExchange,simChooseMissing,simFinish,simHandleClaim,simUserSelfAction,simDiscard,simAction,
   aiPickExchange,rankMissingSuits,canSelfWin,canSelfKongTiles,legalSimDiscard,allVisibleTiles,
   analyze,analyzeOpenHand,parseTileInput,tally,splitWin,waits,without,defenseTask,distance};
@@ -89,14 +91,46 @@ for(let i=0;i<32;i++){
  checkState();
  assert(sim.players.filter(p=>!p.won).length<=1||!sim.wall.length);
  assert.equal(game.simLogs.length,i+1);
+ const g=game.replays[0];
+ assert(sim.replaySaved&&game.validReplays(game.replays),'每局公开快照应可保存');
+ assert.equal(g.time,game.simLogs[0].time);
+ assert.equal(g.frames.length,sim.frames.length);
+ assert(g.keys.length>=Math.min(3,g.frames.length)&&g.keys.length<=5);
+ assert.deepEqual(game.repReceived(g),u.received);
+ assert.equal(g.frames.filter(f=>f.kind==='play'&&f.choice<27).length,sim.history.length);
+ const stat=game.simLogs[0];
+ assert.equal(stat.version,23);
+ assert.equal(stat.decisions,sim.history.filter(h=>typeof h.ok==='boolean').length);
+ assert.equal(stat.hits,sim.history.filter(h=>h.ok===true).length);
+ assert(sim.history.every(h=>!h.clearedMissing||h.ok==null));
+ for(const f of g.frames){
+  assert(f.players.every(p=>!('hand' in p||'drawn' in p)));
+  assert(game.repValidChoice(f,f.choice));
+  assert(game.repCoach(f,f.choice).text);
+  assert(!game.repActionName(f,f.choice).includes('undefined'));
+  if(f.kind==='play')checkSnapshot(game.simSnapshot(f));
+ }
  outcomes.add(sim.endReason);
  for(const snap of sim.history.concat(sim.dealInEvents))checkSnapshot(snap);
 }
 assert(forced&&open);
 assert(outcomes.has('allwon')&&outcomes.has('wall'));
 assert(game.logs.length>0&&game.logs.every(l=>l.q.fromSim&&l.q.hand.length===14&&!l.ok));
+assert(game.replays.length>=10&&JSON.stringify(game.replays).length<1000000);
+const archive=JSON.stringify(game.replays);
+const bad=JSON.parse(archive);bad[0].frames[0].players[1].hand=[1];
+assert(!game.validReplays(bad));
+game.replayAction('repquick',0);
+const index=game.repSession.index,cur=game.replays[0].frames[index];
+for(const t of [].concat(cur.choice))game.replayAction('reppick',t);
+game.replayAction('repconfirm');
+assert(game.repSession.answered);
+assert(game.validReplays(game.replays));
+assert.equal(game.replays[0].attempts.length,1);
+const reviewed=JSON.stringify(game.replays);
 game.startSim();
 game.simFinish('manual');
+assert.equal(JSON.stringify(game.replays),reviewed);
 assert.equal(game.simLogs.length,32,'中途结算不能计入战绩');
 
 // 我补 7 万被抢杠。2 万是此前的荣胡牌，1 万是另一家已展示的自摸牌。
@@ -132,3 +166,43 @@ for(let k=0;k<4;k++){
  }
 }
 console.log('32 seeded games OK: 108 tiles, zero sum, '+forced+' forced clears, '+open+' open moves, robbed kong and endgame');
+
+// 固定种子检测牌墙偏差；每张牌第一摸概率均为 1/27，同门相邻约为 35/107。
+const first=Array(27).fill(0);
+let same=0;
+for(let i=0;i<10000;i++){
+ game.startSim();
+ const wall=game.sim.wall;
+ assert.equal(wall.length,56);
+ first[wall.at(-1)]++;
+ for(let j=1;j<wall.length;j++)same+=Number(suit(wall[j])===suit(wall[j-1]));
+}
+for(const n of first)assert(Math.abs(n-10000/27)<100,'首摸牌型分布异常');
+const distribution=[0,1,2].map(s=>first.slice(s*9,s*9+9).reduce((a,b)=>a+b,0));
+assert(distribution.every(n=>n>3100&&n<3550));
+assert(Math.abs(same/550000-35/107)<.008,'余墙连续同门偏差');
+
+// 清缺后首次听牌必须记录；本巡只有清缺，不得算速度答对。
+game.startSim();
+const forcedSim=game.sim;
+forcedSim.phase='play';forcedSim.round=3;forcedSim.wall=[];
+for(const p of forcedSim.players.slice(1)){p.hand=read('1234567788899筒');p.missing=1}
+Object.assign(forcedSim.players[0],{hand:read('2234455689万 888筒'),drawn:9,missing:1});
+game.simDiscard(13);
+assert.equal(forcedSim.tenpaiTurn,3);
+assert.equal(game.simLogs[0].decisions,0);
+assert.equal(game.simLogs[0].hits,0);
+const demo=structuredClone(forcedSim.frames[0]);
+demo.left=30;demo.drawn=23;demo.players[1].river=[6,6];demo.players[3].river=[6,6];
+for(const t of [23,8]){
+ const review=game.simDecision(demo,t);
+ assert.equal(review.ok,null);
+ assert(review.trade&&review.note.includes('保叫'));
+ assert.equal(review.loss,0);
+}
+demo.players[1].river=[];demo.players[3].river=[];
+demo.players[1].melds=[[0,0,0],[2,2,2]];
+assert.equal(game.simDecision(demo,8).ok,null);
+assert(game.simDecision(demo,8).risk);
+console.log('10000 first draws by suit:',distribution,'adjacent same suit:',(100*same/550000).toFixed(2)+'%');
+console.log('Public replay snapshots, blind retries, no manual save, dead wait and forced clear scoring OK');

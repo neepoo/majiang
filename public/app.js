@@ -1,27 +1,30 @@
 const $=s=>document.querySelector(s);
 const levels=['初级','中级','高级'];
 const tips=['先找成组的顺子和刻子，再看哪些孤张很难与其他牌组成搭子。双击手牌或按 Enter 可直接打出。','先按万、条、筒分组，优先记住出现两次以上的牌。','每种牌有 4 张。先减去自己手里的，再减去牌河里已出现的。'];
-const pageNames=['训练场','错题本','训练记录','每日一题','学习路线','牌理课堂','4人血战沙盘','复盘分析台'];
+const pageNames=['训练场','错题本','训练记录','每日一题','学习路线','牌理课堂','4人血战沙盘','复盘分析台','对局复盘','今日计划'];
 let logs=[],saved=true;
 try{logs=JSON.parse(localStorage.getItem('quetang-v1')||'[]')}catch{saved=false}
 let pace=0; // 0=不限时, 8=8秒, 12=12秒
 try{pace=Number(localStorage.getItem('quetang-pace')||0)}catch{}
 let page=0,q,choice,index,rows,result,phase,timer,left,retry,retryFrom,hint;
-let paceTimer,paceLeft=0,paceTimedOut=false;
+if(![0,8,12].includes(pace))pace=0;
+let paceTimer,paceLeft=0,paceTimedOut=false,paceDeadline=0,startedAt=0;
+const canTime=()=>q.mode!==1&&q.mode<10;
+const elapsedPace=()=>paceTimedOut||(paceDeadline>0&&Date.now()>=paceDeadline);
 let mistakeFilter=-1; // -1=全部
 const date=t=>dayText(Math.floor((t+28800000)/86400000));
 const today=()=>logs.filter(l=>!l.retry&&!l.q.fromSim&&date(l.time)===date(Date.now()));
-const mistakes=()=>logs.filter((l,i)=>!l.ok&&logs.findIndex(x=>x.id===l.id)===i);
+const mistakes=()=>reviewEntries(logs,growth.carry);
 const button=(action,html,cls='',attr='')=>'<button data-action="'+action+'" class="'+cls+'" '+attr+'>'+html+'</button>';
 const tiles=(arr,highlight=[])=>arr.map(t=>tile(t,highlight.includes(t)?'lit':'')).join('');
 let assisted=false;
 
-function clearTimers(){clearInterval(timer);clearInterval(paceTimer);paceTimedOut=false;}
+function clearTimers(){clearInterval(timer);clearInterval(paceTimer);paceDeadline=0;paceTimedOut=false;}
 function startPaceTimer(){
- clearInterval(paceTimer);paceTimedOut=false;
- if(!pace||result||!(page===0||page===3)||q.mode===1)return;
+ clearInterval(paceTimer);paceDeadline=0;
+ if(!pace||result||!(page===0||page===3)||!canTime())return;
  paceLeft=pace;
- const end=Date.now()+pace*1000;
+ const end=paceDeadline=Date.now()+pace*1000;
  paceTimer=setInterval(()=>{
   const rem=Math.max(0,(end-Date.now())/1000);
   paceLeft=Math.ceil(rem);
@@ -43,33 +46,37 @@ function start(mode=0,level=0,old=null,task=null,from=null){
  assisted=false;
  retry=old;
  retryFrom=old?(from??page):null;
- q=task||old?.q||(mode===9?retreatTask():mode===8?defenseTask():mode>=3?special(mode,level):question(mode,level,mode===0&&!level&&!logs.length&&!q));
+ q=task||old?.q||(mode>=13?tableTask(mode,level):mode>=10?sequenceTask(mode,level):mode===9?retreatTask():mode===8?defenseTask():mode>=3?special(mode,level):question(mode,level,mode===0&&!level&&!logs.length&&!q));
  rows=mode===0?analyze(q.hand,q.missing,q.river):null;
  choice=index=null; result=null; phase='ready'; page=q.day?3:0; hint=false;paceLeft=pace;
+ if(q.mode>=13)tableBegin();
+ else if(q.mode>=10)sequenceBegin();
  render();
+ startedAt=Date.now();
  startPaceTimer();
 }
 function render(){
  const navOrder=[0,3,5,4,1,2];
  const navIcons=['home','book','chart','target','check','lesson'];
- $('nav').innerHTML=navOrder.map(i=>button('page'+i,icon(navIcons[i])+pageNames[i],(page===i||(i===0&&(page===6||page===7)))?'on':'')).join('');
+ $('nav').innerHTML=navOrder.map(i=>button('page'+i,icon(navIcons[i])+pageNames[i],(page===i||(i===0&&(page>=6)))?'on':'')).join('');
  const done=today().length;
  const levelLabels=q.mode===4?['初级·五连','中级·七张','高级·清一色']:levels;
  const subBar=()=>{
-  if(q.day||q.stage!=null)return '<b>'+allModes[q.mode]+'</b>';
+  if(q.mode>=13&&!retry)return levels.map((v,i)=>button('level'+i,v,q.level===i?'chosen':'')).join('');
+  if(q.day||q.stage!=null||q.mode>=9)return '<b>'+allModes[q.mode]+'</b>';
   if(q.mode===3)return ['混合','换三张','定缺'].map((v,i)=>button('kind'+i,v,(q.filter||0)===i?'chosen':'')).join('');
   if(q.mode===5)return ['混合','碰牌','暗杠'].map((v,i)=>button('kind'+i,v,(q.filter||0)===i?'chosen':'')).join('');
   if(q.mode===8)return ['混合','读河与壁','残局查叫','攻防推拉'].map((v,i)=>button('kind'+i,v,(q.filter||0)===i?'chosen':'')).join('');
   return levelLabels.map((v,i)=>button('level'+i,v,q.level===i?'chosen':'')).join('');
  };
  const paceLabel=pace?'限时：'+pace+'秒':'限时：关';
- const showPace=pace&&!result&&(page===0||page===3)&&q.mode!==1;
+ const showPace=pace&&!result&&(page===0||page===3)&&canTime();
  const paceHtml=showPace?'<div class="pace-wrap"><progress id="paceBar" class="pace-progress'+(paceLeft<=3?' urgent':'')+'" max="100" value="'+Math.round(paceLeft/pace*100)+'"></progress><span id="paceSec" class="'+(paceTimedOut?'urgent-txt':'')+'">'+(paceTimedOut?'已超时':paceLeft+'秒')+'</span></div>':'';
 
  $('#content').innerHTML=(saved?'':'<p>部分本地记录无法读取或保存。请检查存储权限，并及时导出备份。</p>')
-  +(page===7?analyzerView():page===6?simView():page===5?reader():page===4?course():page===1||page===2?historyView():`
+  +(page===9?planView():page===8?replayView():page===7?analyzerView():page===6?simView():page===5?reader():page===4?course():page===1||page===2?historyView():`
  ${q.day?dailyHeader():q.stage!=null?stageIntro():`
- ${trainingBar()}
+ ${trainingDashboard()}
  <div class="modes">${modes.map((m,i)=>button('mode'+i,'<span class="art">'+tiles([[2,4],[10,12],[19,22]][i])+'</span><span>'+m+'<small>'+['选出最佳出牌','限时记忆牌河','计算未见张数'][i]+'</small></span>'+(q.mode===i?icon('check'):''),q.mode===i?'active':'')).join('')}</div>
  <div class="specials">
   ${button('simstart',icon('play')+'4人血战沙盘','sim-cta')}
@@ -79,16 +86,19 @@ function render(){
   ${button('flush','清一色听口',q.mode===4&&q.level===2?'chosen':'')}
   ${button('mode5','碰杠决策',q.mode===5?'chosen':'')}
   ${button('mode8',icon('shield')+'防守与查叫',q.mode===8?'chosen':'')}
- </div>`}
+ </div>
+ ${advancedButtons()}`}
  <div class="toolbar"><div class="levels">${subBar()}</div>
  <div class="goal">${icon('target')}今日新题 <strong>${done}</strong> / 10 题 <progress max="10" value="${Math.min(done,10)}"></progress></div></div>
  <section class="desk"><div class="meta"><span>${retry?'重练':q.day?'每日一题':q.stage!=null?'课程训练':'第 '+String(1+today().filter(l=>l.q.mode===q.mode&&!l.retry).length-(result&&!retry?1:0)).padStart(2,'0')+' 题'} ${q.missing==null?'':'<em>定缺 · '+suits[q.missing]+'</em>'}${q.flush?' <em>清一色 · 2番起</em>':''}</span>
- <span class="meta-btns">${button('pace',paceLabel,'mini-btn'+(pace?' on':''))}${button('idx',showIdx?'角标：开':'角标：关','mini-btn'+(showIdx?' on':''))}${q.day?button('page0','随机训练 '+icon('arrow'),'mini-btn'):button('skip',icon('swap')+'换一题','mini-btn')}</span></div>
+ <span class="meta-btns">${canTime()?button('pace',paceLabel,'mini-btn'+(pace?' on':'')):''}${button('idx',showIdx?'角标：开':'角标：关','mini-btn'+(showIdx?' on':''))}${q.day?button('page0','随机训练 '+icon('arrow'),'mini-btn'):button('skip',icon('swap')+'换一题','mini-btn')}</span></div>
  ${paceHtml}
  <div class="exercise">${exercise()}</div></section>
- <div class="advice">${icon('bulb')}<b>训练小贴士</b><span>${tips[q.mode]||['换三张优先清弱门、不送连续两面张；换后按新 13 张重新定缺。','清一色先划顺刻再逐位试将，留意七对/龙七对听口。','碰牌兼顾提速与结构弹性；龙七对千万别手滑暗杠。','先试不同的拆法，选向听数最低的一种。','比较净收益时，把真实番数倍数、点炮风险与查叫都算进去。','血战铁律：对手不胡定缺门；川麻无吃，“壁（断张）”威力极强；残局先清花猪再保叫。','先数保听能直接胡的牌，再看退听后哪些摸牌能换来宽听。'][q.mode-3]}</span></div>`);
+ <div class="advice">${icon('bulb')}<b>训练小贴士</b><span>${growthTips[q.mode-10]||tips[q.mode]||['换三张优先清弱门、不送连续两面张；换后按新 13 张重新定缺。','清一色先划顺刻再逐位试将，留意七对/龙七对听口。','碰牌兼顾提速与结构弹性；龙七对千万别手滑暗杠。','先试不同的拆法，选向听数最低的一种。','比较净收益时，把真实番数倍数、点炮风险与查叫都算进去。','血战铁律：对手不胡定缺门；川麻无吃，“壁（断张）”威力极强；残局先清花猪再保叫。','先数保听能直接胡的牌，再看退听后哪些摸牌能换来宽听。'][q.mode-3]}</span></div>`);
 }
 function exercise(){
+ if(q.mode>=13)return tableView();
+ if(q.mode>=10)return sequenceView();
  if(q.mode===9)return retreatView();
  if(q.mode===8)return defenseView();
  if(q.mode>=6)return strategyView();
@@ -138,10 +148,13 @@ function feedback(){
   s+='你的答案是 '+choice+'，正确答案是 '+q.answer+'。';
   s+=q.mode===1?label(q.target)+' '+(q.answer?'出现在第 '+q.river.flatMap((t,i)=>t===q.target?[i+1]:[]).join('、')+' 位。':'没有出现。'):q.targets.map(t=>'<p>'+label(t)+'　4 − 手牌 '+tally(q.hand)[t]+' − 牌河 '+tally(q.river)[t]+' = '+(4-tally(q.hand.concat(q.river))[t])+' 张</p>').join('');
  }
- s+=(q.mode===9?retreatReview():q.mode===8?defenseReview():q.mode>=6?strategyReview():teaching())+(!q.mode?comparison():'')+'</div>';
+ if(result.timedOut||result.assisted)s+='<p class="assisted">'+[result.timedOut?'已超时':'',result.assisted?'使用过提示':''].filter(Boolean).join(' · ')+'，本次不计独立答对。</p>';
+ if(result.review)s+='<p class="reviewdue">'+reviewText(result)+'</p>';
+ else if(retry&&reviewState(retry))s+='<p class="reviewdue">已完成四次到期复习，本题已掌握。</p>';
+ s+=(q.mode>=13?tableReview():q.mode>=10?sequenceReview():q.mode===9?retreatReview():q.mode===8?defenseReview():q.mode>=6?strategyReview():teaching())+(!q.mode?comparison():'')+'</div>';
  const chainBtn=(q.mode===3&&q.exchange&&!q.chained)?button('chain','模拟收到 3 张牌 → 接着定缺 '+icon('arrow'),'primary'):'';
  if(retry){
-  const backLabel=retryFrom===3?'返回每日一题':retryFrom===2?'返回训练记录':'返回错题本';
+  const backLabel=retryFrom===9?'返回今日计划':retryFrom===3?'返回每日一题':retryFrom===2?'返回训练记录':'返回错题本';
   return s+'<div class="actions">'+chainBtn+button('next',backLabel,chainBtn?'outline':'primary')+'</div>';
  }
  if(q.day)return s+'<div class="actions">'+chainBtn+button('again','重做本题','outline')+button('practice','同类练习',chainBtn?'outline':'primary')+'</div>';
@@ -152,27 +165,28 @@ function feedback(){
  return s+'<div class="actions">'+chainBtn+button('next','下一题 '+icon('arrow'),chainBtn?'outline':'primary')+'</div>';
 }
 function simStatsCard(){
- if(!simLogs.length)return '<div class="sim-summary-card"><b>4 人血战沙盘战绩</b><p>还未完成沙盘对局，打几局即可统计胡牌率、放炮率、平均听牌巡数与累计净倍。</p>'+button('simstart','开始第一局 →','chosen')+'</div>';
- const n=simLogs.length;
- const wins=simLogs.filter(x=>x.won).length;
- const deals=simLogs.filter(x=>x.dealtIn).length;
- const net=simLogs.reduce((s,x)=>s+x.score,0);
- const avgAcc=Math.round(simLogs.reduce((s,x)=>s+x.acc,0)/n);
- const tp=simLogs.filter(x=>x.tenpaiTurn);
- const avgTp=tp.length?(tp.reduce((s,x)=>s+x.tenpaiTurn,0)/tp.length).toFixed(1):'—';
- return '<div class="sim-summary-card"><b>4 人血战沙盘战绩（近 '+n+' 局）</b>'
-  +'<div class="sim-stats dark-stats">'
-  +'<div><b>'+(net>=0?'+':'')+net+'倍</b><small>累计净盈亏</small></div>'
-  +'<div><b>'+Math.round(wins/n*100)+'%</b><small>胡牌率（'+wins+'/'+n+'）</small></div>'
-  +'<div><b>'+Math.round(deals/n*100)+'%</b><small>放炮率</small></div>'
-  +'<div><b>'+avgTp+'巡</b><small>平均听牌</small></div>'
-  +'<div><b>'+avgAcc+'%</b><small>平均牌效</small></div>'
-  +'</div>'+button('simstart','再来一局沙盘 →','chosen')+'</div>';
+ const fresh=simLogs.filter(l=>l.version===23),legacy=simLogs.filter(l=>l.version!==23);
+ function stats(games,old){
+  const n=games.length;if(!n)return '';
+  const rate=f=>Math.round(100*games.filter(f).length/n)+'%';
+  const sum=f=>games.reduce((v,g)=>v+f(g),0);
+  const tp=games.filter(x=>x.tenpaiTurn!=null);
+  const decisions=sum(x=>x.decisions||0),hits=sum(x=>x.hits||0),net=sum(x=>x.score);
+  return '<div class="sim-stats dark-stats">'+[
+   [(net>=0?'+':'')+net+'倍','累计净盈亏'],[rate(x=>x.won),'胡牌率'],[rate(x=>x.dealtIn),'放炮率'],
+   [tp.length?(tp.reduce((v,l)=>v+l.tenpaiTurn,0)/tp.length).toFixed(1)+'巡':'—','平均首次听牌'],
+   old?[Math.round(sum(x=>x.acc)/n)+'%','旧版平均牌效']:[decisions?Math.round(hits*100/decisions)+'%':'—','速度最优率 · '+hits+'/'+decisions+' 手']
+  ].map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('')+'</div>';
+ }
+ return '<div class="sim-summary-card"><b>4 人血战沙盘战绩 · 新版 '+fresh.length+' 局</b>'+
+  (fresh.length?stats(fresh,false)+'<p>速度最优率只统计可评价的主动出牌，强制清缺和有策略取舍的出牌单列。</p>':'<p>完成一局后可在这里查看成绩与关键巡。</p>')+
+  (legacy.length?'<details><summary>旧版战绩 · '+legacy.length+' 局</summary><p>V2.3 修正了洗牌和评分规则，旧局保留作历史参考。</p>'+stats(legacy,true)+'</details>':'')+
+  '<div class="quickbar">'+button('simstart','开始沙盘','chosen')+button('rephome','对局复盘 · '+replays.length+' 局','chosen')+'</div></div>';
 }
 function weaknessCard(){
  const stats=allModes.map((m,i)=>{
   const recent=logs.filter(l=>!l.retry&&!l.q.fromSim&&l.q.mode===i).slice(0,30);
-  const ok=recent.filter(l=>l.ok&&!l.assisted).length;
+  const ok=recent.filter(independent).length;
   return {i,name:m,n:recent.length,ok,pct:recent.length?Math.round(ok/recent.length*100):null};
  });
  const ranked=stats.filter(s=>s.n>=2).sort((a,b)=>a.pct-b.pct||b.n-a.n);
@@ -188,8 +202,9 @@ function historyView(){
  const filterBar=page===1&&usedModes.length?'<div class="filter-chips">'+button('mfilter99','全部 ('+allMistakes.length+')',mistakeFilter<0?'chosen':'')+usedModes.map(m=>button('mfilter'+m,allModes[m]+' ('+allMistakes.filter(l=>l.q.mode===m).length+')',mistakeFilter===m?'chosen':'')).join('')+'</div>':'';
  const backupBar=page===2?'<div class="backup-bar"><span>练习与沙盘记录仅存当前浏览器，可随时导出备份：</span>'+button('export','导出备份 JSON','chosen')+button('import','导入备份','chosen')+'<input id="importFile" type="file" accept=".json" hidden></div>':'';
  return '<section class="panel"><h2>'+pageNames[page]+'</h2>'
-  +(page===2?weeklyTrend()+simStatsCard()+weaknessCard()+backupBar:'<p>答错的题会自动收录，重练答对即可移出。</p>'+filterBar)
-  +(items.length?items.map(l=>'<div class="entry"><span>'+allModes[l.q.mode]+' · '+(l.q.day?'每日题 '+dayText(l.q.day).slice(5):l.q.stage!=null?'第 '+(l.q.stage+1)+' 关':levels[l.q.level]||'')+'<small>'+new Date(l.time).toLocaleString()+'　'+(l.retry?'重练 · ':l.q.fromSim?'沙盘 · ':'')+(l.assisted?'看过提示 · ':'')+(l.ok?'正确':'错误')+'</small></span><span class="preview">'+tiles((l.q.mode===1?[]:(l.q.hand||[])))+'</span>'+button('redo'+logs.indexOf(l),outdated(l.q)?'练新版':'重练','chosen')+'</div>').join(''):'<p>这里暂时没有题目。</p>')
+  +(page===2?'<div class="quickbar">'+button('page9','今日计划','chosen')+button('rephome','对局复盘','chosen')+'</div>'+skillCards(skillProfile(logs,growth.checks))+weeklyTrend()+simStatsCard()+'<details class="diagnostic"><summary>薄弱模块诊断</summary>'+weaknessCard()+'</details>'+backupBar:
+ '<p>答错、看过提示或超时的题都会加入。按第 1、3、7、14 天复习，连续四次到期独立答对即掌握。提前答对不跳级。</p>'+filterBar)
+  +(items.length?items.map(l=>'<div class="entry"><span>'+allModes[l.q.mode]+' · '+(l.q.day?'每日题 '+dayText(l.q.day).slice(5):l.q.stage!=null?'第 '+(l.q.stage+1)+' 关':levels[l.q.level]||'')+'<small>'+new Date(l.time).toLocaleString()+'　'+(l.retry?'重练 · ':l.q.fromSim?'沙盘 · ':'')+(l.assisted?'看过提示 · ':'')+(l.timedOut?'超时 · ':'')+(l.ok?'正确':'错误')+'</small>'+(page===1?'<small class="when">'+reviewText(l)+'</small>':'')+'</span><span class="preview">'+tiles((l.q.mode===1?[]:(l.q.hand||[])))+'</span>'+button(logs.includes(l)?'redo'+logs.indexOf(l):'carried'+growth.carry.indexOf(l),outdated(l.q)?'练新版':page===1&&reviewState(l).due>dayNumber()?'提前练':'重练','chosen')+'</div>').join(''):'<p>这里暂时没有题目。</p>')
   +button('page0','回训练场','primary')+'</section>';
 }
 function hideRiver(){clearInterval(timer);phase='answer';if(page===0||page===3)render()}
@@ -202,14 +217,17 @@ function submit(){
  if(!canSubmit())return;
  clearInterval(paceTimer);
  let ok;
- if(!q.mode) ok=best(rows.find(r=>r.tile===choice));
+ if(q.mode>=13)ok=tableCorrect(q,choice);
+ else if(q.mode>=10)ok=sequenceCorrect(q,choice);
+ else if(!q.mode) ok=best(rows.find(r=>r.tile===choice));
  else if(q.mode===3&&q.exchange) ok=evalExchangePick(q,(choice||'').split(',').filter(Boolean).map(Number)).ok;
  else if(q.mode===3&&q.chained) ok=q.bestSuits.includes(choice);
  else ok=choice===q.answer;
- result={q,choice,ok,time:Date.now(),id:retry?retry.id:Date.now(),retry:!!retry,assisted};
+ const time=Date.now();
+ result={q,choice,ok,time,id:retry?retry.id:attemptId(time),retry:!!retry,assisted,timedOut:elapsedPace(),elapsed:Math.max(0,time-startedAt)};
+ result.review=nextReview(retry&&(logs.find(l=>l.id===retry.id)||retry),result);
  recordStage(result);
- logs=[result,...logs].slice(0,500);
- try{localStorage.setItem('quetang-v1',JSON.stringify(logs))}catch{saved=false}
+ storeAttempt(result);
  render();
 }
 const guideDialog=$('dialog');
@@ -229,7 +247,7 @@ function filtered(filter){
  start(q.mode,0,null,{...task,filter});
 }
 function exportBackup(){
- const payload=JSON.stringify({v:2,exportedAt:new Date().toISOString(),logs,progressData,reads,simLogs},null,2);
+ const payload=JSON.stringify({v:3,exportedAt:new Date().toISOString(),logs,progressData,reads,simLogs,replays,growth});
  const blob=new Blob([payload],{type:'application/json'});
  const url=URL.createObjectURL(blob);
  const a=document.createElement('a');
@@ -251,17 +269,21 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-action]');
  if(!el)return;
  const [,a,v]=el.dataset.action.match(/^([a-z]+)(\d*)$/),i=Number(v);
+ if(a.startsWith('rep'))return replayAction(a,i);
+ if(a.startsWith('seq'))return sequenceAction(a,i);
+ if(a.startsWith('tbl'))return tableAction(a,i);
  if(a.startsWith('sim'))return simAction(a,i);
  if(a.startsWith('az'))return analyzerAction(a,i);
  if(a==='idx'){showIdx=!showIdx;try{localStorage.setItem('quetang-idx',showIdx?'1':'0')}catch{}return render()}
  if(a==='pace'){
+  if(elapsedPace())paceTimedOut=true;
   pace=pace===0?8:pace===8?12:0;
   try{localStorage.setItem('quetang-pace',String(pace))}catch{}
   startPaceTimer();render();return;
  }
  if(a==='mfilter'){mistakeFilter=i===99?-1:i;return render()}
  if(a==='drill'){
-  if(i===9)return launchStage(23);
+  if(i>=9)return launchStage(23+i-9);
   if(i===6)return launchStage(14);
   if(i===7)return launchStage(19);
   if(i===8)return start(8,0);
@@ -281,10 +303,13 @@ document.addEventListener('click',e=>{
  if(a==='day')return launchDay(i);
  if(a==='again')return launchDay(q.day,true);
  if(a==='practice')return start(q.mode,q.level);
+ if(a==='skill'||a==='plan'){window.scrollTo(0,0);return runSkill(i,a==='plan')}
  if(a==='stage'){window.scrollTo(0,0);return launchStage(i)}
- if(a==='level')return start(q.mode,i);
- if(a==='redo'){
-  const from=page,l=logs[i];
+ if(a==='level'&&q.targeted&&q.mode>=13)return start(q.mode,i,null,{...tableTask(q.mode,i,random,q.kind),stage:q.stage,targeted:true});
+ if(a==='level')return q.stage!=null?launchStage(q.stage,i):start(q.mode,i);
+ if(a==='redo'||a==='carried'||a==='due'){
+  const from=page,l=a==='due'?mistakes()[0]:a==='carried'?growth.carry[i]:logs[i];
+  if(!l)return;
   window.scrollTo(0,0);
   if(outdated(l.q)){
    // 旧版问题用同类的新题重练，沿用原记录 ID，练对即可移出错题本。
@@ -295,12 +320,13 @@ document.addEventListener('click',e=>{
   return start(l.q.mode,l.q.level,l,null,from);
  }
  if(a==='page'){
+  if(i===1)mistakeFilter=-1;
   if(i===7){lab=null;replaySource=null;comparePicks=[]}
   window.scrollTo(0,0);
   if(i===3&&page===3&&q.day)return;
   if(i===3)return launchDay(dayNumber());
   if(i===5){lessonNo=chapters.findIndex((_,n)=>!reads[n]);if(lessonNo<0)lessonNo=0;readerChoice=null}
-  if(i===0&&(q.day||q.stage!=null||page===6||page===7))return start();
+  if(i===0&&(q.day||q.stage!=null||page>=6))return start();
   page=i;
  }
  if(a==='skip'||a==='next'){
@@ -309,7 +335,8 @@ document.addEventListener('click',e=>{
    if(dest===3)return launchDay(q.day);
    start();page=dest;return render();
   }
-  if(q.stage!=null)return launchStage(q.stage);
+  if(q.targeted&&q.mode>=13)return start(q.mode,q.level,null,{...tableTask(q.mode,q.level,random,q.kind),stage:q.stage,targeted:true});
+  if(q.stage!=null)return launchStage(q.stage,q.level);
   if(q.filter)return filtered(q.filter);
   if(q.chained)return start(3,0,null,{...special(3,0,random,'exchange'),filter:1});
   return start(q.mode,q.level);
@@ -362,6 +389,7 @@ document.addEventListener('keydown',e=>{
  if(e.isComposing||guideDialog.open)return;
  if(e.target.id==='azText'&&e.key==='Enter'){e.preventDefault();analyzerAction('azparse');return;}
  if(e.target.matches('input,textarea,select'))return;
+ if((page===0||page===3)&&q.mode>=10)return;
  if(e.key==='Enter'){
   if(page===6&&sim){
    if(sim.phase==='play'&&sim.turnSeat===0&&sim.selectedIdx!=null){e.preventDefault();simDiscard(sim.selectedIdx);}

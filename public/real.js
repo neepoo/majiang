@@ -335,6 +335,28 @@ function removeTiles(hand,toRemove){
  }
  return copy;
 }
+// 只保留公开动作与玩家本人在决定前能看到的状态。牌墙、其他玩家的手牌和备选胡家不入档。
+function simEvent(seat,kind,t,from=seat){
+ sim.events.push([seat,kind,t,from]);
+}
+function simPublicSeats(){
+ return sim.players.map(p=>({
+  missing:p.missing,river:p.river.slice(),melds:p.melds.map(m=>m.tiles.slice()),
+  score:p.score,win:p.winTile,self:p.won&&p.winFrom===p.seat
+ }));
+}
+function simFrame(kind,choice){
+ const u=sim.players[0],claim=sim.pendingDiscard;
+ const players=simPublicSeats();
+ const f={kind,choice,turn:sim.round,left:sim.wall.length,cursor:sim.events.length,
+  players,hand:u.hand.slice(),drawn:u.drawn};
+ if(kind==='claim'){
+  f.tile=claim.tile;f.seat=claim.seat;f.rob=!!claim.isRobKong;
+  f.options=[0,...(claim.pong?[1]:[]),...(claim.gang?[2]:[]),...(claim.win?[3]:[])];
+ }
+ sim.frames.push(f);
+ return f;
+}
 function startSim(){
  const pack=Array.from({length:108},(_,i)=>i%27);
  const players=Array.from({length:4},(_,seat)=>({
@@ -347,7 +369,8 @@ function startSim(){
  sim={
   phase:'exchange', // 'exchange' | 'missing' | 'play' | 'claim' | 'done'
   swapDir,swapPicked:[],
-  players,wall:pack,
+  // 随机抽走起手牌不会打乱剩余牌的顺序，余墙必须单独洗匀。
+  players,wall:deal(pack,pack.length),events:[],frames:[],
   turnSeat:0,round:0,
   coach:!!(sim&&sim.coach),
   selectedIdx:null,
@@ -369,6 +392,7 @@ function startSim(){
 function simConfirmExchange(){
  if(!sim||sim.phase!=='exchange'||sim.swapPicked.length!==3)return;
  const dirLabel=['顺时针','逆时针','对家互换'][sim.swapDir];
+ simFrame('exchange',sim.swapPicked.slice());
  const sentBySeat=[sim.swapPicked.map(i=>sim.players[0].hand[i])];
  for(let s=1;s<4;s++)sentBySeat.push(aiPickExchange(sim.players[s].hand));
  // 移除换出牌
@@ -388,6 +412,7 @@ function simConfirmExchange(){
 }
 function simChooseMissing(suit){
  if(!sim||sim.phase!=='missing')return;
+ simFrame('missing',suit);
  const evals=rankMissingSuits(sim.players[0].hand);
  const best=evals[0], mine=evals.find(e=>e.s===suit);
  const ok=Math.abs(mine.cost-best.cost)<0.05;
@@ -404,6 +429,7 @@ function simChooseMissing(suit){
  sim.lastEvent='定缺已锁定（缺'+suits[suit]+'），对局开始！先清缺门。';
  sim.phase='play';
  sim.turnSeat=0;
+ simCheckReady(sim.players[0]);
  simAdvanceDraw(0);
 }
 function nextActiveSeat(from){
@@ -468,6 +494,8 @@ function simAdvanceDraw(seat,afterKong=false){
  sim.selectedIdx=null;
 
  if(seat===0){
+  simCheckReady(p);
+  simEvent(0,'draw',tileDrawn);
   render();
   return;
  }
@@ -476,6 +504,7 @@ function simAdvanceDraw(seat,afterKong=false){
  if(sim.wall.length===0)bonusSelf.push('海底捞月');
  // AI 回合：优先自摸 → 暗杠/补杠（保听且非七对） → 清缺 → 进攻兼基础避炮
  if(canSelfWin(p,tileDrawn)){
+  simEvent(seat,'self',tileDrawn);
   p.won=true;p.winTile=tileDrawn;p.winFrom=seat;
   p.winInfo=evalPlayerWin(p,tileDrawn,true,bonusSelf);
   p.drawn=null;
@@ -517,6 +546,7 @@ function simAdvanceDraw(seat,afterKong=false){
       return;
      }
      p.hand=sortHand(removeTiles(fullAI,[tKong]));p.drawn=null;p.river.push(tKong);
+     simEvent(seat,'robbed',tKong);
      processAiWins(seat,tKong,robbers,['抢杠胡']);
      sim.lastKong=null;
      if(settleIfEnd())return;
@@ -524,6 +554,7 @@ function simAdvanceDraw(seat,afterKong=false){
      return;
     }
    }
+   simEvent(seat,isAn?'angang':'bugang',tKong);
    p.hand=sortHand(removeTiles(fullAI,isAn?[tKong,tKong,tKong,tKong]:[tKong]));
    p.drawn=null;
    const payouts=[];
@@ -570,6 +601,7 @@ function simAdvanceDraw(seat,afterKong=false){
  resolveAfterDiscard(seat,discardTile);
 }
 function resolveAfterDiscard(fromSeat,tileOut){
+ simEvent(fromSeat,'discard',tileOut);
  // 1. 检查其他未胡玩家能否荣胡（优先截胡或全胡 — 血战支持一炮多响！）
  const winners=sim.players.filter(p=>p.seat!==fromSeat&&!p.won&&canOpenWin(p,tileOut));
  const userCanWin=winners.some(w=>w.seat===0);
@@ -615,6 +647,7 @@ function resolveAfterDiscard(fromSeat,tileOut){
     if(tSh<bestSh){bestSh=tSh;bestD=d;}
    }
    if(bestSh<=curSh&&bestSh<2){
+    simEvent(p.seat,'pong',tileOut,fromSeat);
     p.hand=sortHand(without(rem,bestD));
     p.melds.push({type:'pong',tiles:[tileOut,tileOut,tileOut]});
     p.river.push(bestD);
@@ -634,6 +667,7 @@ function processAiWins(fromSeat,tileOut,winners,extraTags=[]){
  const gspTotal=isGsp?sim.lastKong.payouts.reduce((a,x)=>a+x.amt,0):0;
  for(let wi=0;wi<winners.length;wi++){
   const w=winners[wi];
+  simEvent(w.seat,extraTags.includes('抢杠胡')?'rob':'ron',tileOut,fromSeat);
   w.won=true;w.winTile=tileOut;w.winFrom=fromSeat;
   w.winInfo=evalPlayerWin(w,tileOut,false,tags);
   const mult=w.winInfo.mult;
@@ -667,10 +701,14 @@ function simHandleClaim(act){
  if(act!=='pass'&&!sim.pendingDiscard[act])return;
  const {seat:fromSeat,tile:tileOut,aiWinners,isRobKong}=sim.pendingDiscard;
  const user=sim.players[0];
+ simFrame('claim',['pass','pong','gang','win'].indexOf(act));
+ if(act==='pass')simEvent(0,'pass',tileOut,fromSeat);
+ if(isRobKong&&(act==='win'||aiWinners.length))simEvent(fromSeat,'robbed',tileOut);
  sim.pendingDiscard=null;
  sim.phase='play';
  if(act==='win'){
   const bonusTags=isRobKong?['抢杠胡']:(sim.lastKong?.seat===fromSeat?['杠上炮']:[]);
+  simEvent(0,isRobKong?'rob':'ron',tileOut,fromSeat);
   user.won=true;user.winTile=tileOut;user.winFrom=fromSeat;
   user.winInfo=evalPlayerWin(user,tileOut,false,bonusTags);
   user.score+=user.winInfo.mult;
@@ -684,6 +722,7 @@ function simHandleClaim(act){
    if(gspTotal>0){sim.players[fromSeat].score-=gspTotal;user.score+=gspTotal;}
   }
   for(const w of aiWinners){
+   simEvent(w.seat,isRobKong?'rob':'ron',tileOut,fromSeat);
    w.won=true;w.winTile=tileOut;w.winFrom=fromSeat;
    w.winInfo=evalPlayerWin(w,tileOut,false,bonusTags);
    w.score+=w.winInfo.mult;sim.players[fromSeat].score-=w.winInfo.mult;
@@ -706,6 +745,7 @@ function simHandleClaim(act){
   }
   ai.hand=sortHand(removeTiles([...ai.hand,ai.drawn],[tileOut]));ai.drawn=null;
   const m=ai.melds.find(x=>x.type==='pong'&&x.tiles[0]===tileOut);
+  simEvent(fromSeat,'bugang',tileOut);
   m.type='bugang';m.tiles.push(tileOut);
   const payouts=[];
   for(const o of sim.players)if(o!==ai&&!o.won){o.score-=1;ai.score+=1;payouts.push({seat:o.seat,amt:1});}
@@ -721,6 +761,7 @@ function simHandleClaim(act){
   return;
  }
  if(act==='pong'){
+  simEvent(0,'pong',tileOut,fromSeat);
   sim.lastKong=null;
   const beforeSh=playerStructSh(user);
   const rem=removeTiles(user.hand,[tileOut,tileOut]);
@@ -742,6 +783,7 @@ function simHandleClaim(act){
   return;
  }
  if(act==='gang'){
+  simEvent(0,'gang',tileOut,fromSeat);
   const is7p=!user.melds.length&&tally(user.hand).reduce((s,n)=>s+Math.floor(n/2),0)>=5;
   if(is7p)sim.lastTip={turn:sim.round,ok:false,note:'注意：手牌接近七对/龙七对，明杠可能破坏对子大牌！'};
   else sim.lastTip={turn:sim.round,ok:true,note:'明杠 '+label(tileOut)+' 赚刮风 +2 倍（注意补摸杠上花/防杠上炮）。'};
@@ -762,11 +804,14 @@ function simUserSelfAction(act,tileVal){
  if(act==='angang'||act==='bugang'){
   const {an,bu}=canSelfKongTiles(u,u.drawn);
   if(!(act==='angang'?an:bu).includes(tileVal))return;
+  simFrame('play',(act==='angang'?28:55)+tileVal);
  }
  if(act==='selfwin'&&canSelfWin(u,u.drawn)){
   const bonusTags=[];
   if(sim.lastKong?.seat===0)bonusTags.push('杠上花');
   if(sim.wall.length===0)bonusTags.push('海底捞月');
+  simFrame('play',27);
+  simEvent(0,'self',u.drawn);
   u.won=true;u.winTile=u.drawn;u.winFrom=0;
   u.winInfo=evalPlayerWin(u,u.drawn,true,bonusTags);
   u.drawn=null;
@@ -777,6 +822,7 @@ function simUserSelfAction(act,tileVal){
   return;
  }
  if(act==='angang'){
+  simEvent(0,'angang',tileVal);
   const full=[...u.hand,u.drawn];
   const is7p=!u.melds.length&&tally(full).reduce((s,n)=>s+Math.floor(n/2),0)>=6;
   if(is7p)sim.lastTip={turn:sim.round,ok:false,note:'提示：七对/龙七对路线一般不暗杠，暗杠会拆掉对子！'};
@@ -794,6 +840,7 @@ function simUserSelfAction(act,tileVal){
   const full=[...u.hand,u.drawn];
   const robbers=sim.players.filter(o=>o.seat!==0&&!o.won&&canOpenWin(o,tileVal));
   if(robbers.length){
+   simEvent(0,'robbed',tileVal);
    u.hand=sortHand(removeTiles(full,[tileVal]));u.drawn=null;u.river.push(tileVal);
    processAiWins(0,tileVal,robbers,['抢杠胡']);
    sim.lastKong=null;
@@ -801,6 +848,7 @@ function simUserSelfAction(act,tileVal){
    simAdvanceDraw(nextActiveSeat(0));
    return;
   }
+  simEvent(0,'bugang',tileVal);
   u.hand=sortHand(removeTiles(full,[tileVal]));
   u.drawn=null;
   const m=u.melds.find(x=>x.type==='pong'&&x.tiles[0]===tileVal);
@@ -817,53 +865,75 @@ function legalSimDiscard(p,t){
  if(Math.floor(t/9)===p.missing)return true;
  return !(p.drawn!=null&&Math.floor(p.drawn/9)===p.missing)&&!p.hand.some(x=>Math.floor(x/9)===p.missing);
 }
+// 实战与盲练共用同一个快照。计数只用本巡牌河、副露、公开自摸张和自己手牌。
+function simSnapshot(f){
+ const me=f.players[0];
+ return {
+  hand:sortHand(f.hand.concat(f.drawn==null?[]:[f.drawn])),missing:me.missing,
+  melds:me.melds.map(tiles=>({type:tiles.length===3?'pong':'gang',tiles})),
+  river:f.players.flatMap((p,i)=>p.river.concat(i?p.melds.flat():[],p.self?[p.win]:[]))
+ };
+}
+function simDecision(f,t){
+ const state=simSnapshot(f),{hand,missing,melds,river}=state;
+ const base={...state,turn:f.turn,discard:t,ok:null,loss:0,bestTile:t};
+ if(hand.some(x=>Math.floor(x/9)===missing)){
+  return {...base,clearedMissing:true,note:'按规则先打缺门，本巡不计入速度评分。'};
+ }
+ const seen=river.concat(melds.flatMap(m=>m.tiles));
+ const rows=analyze(hand,missing,seen,melds.length);
+ const best=rows[0],mine=rows.find(r=>r.tile===t);
+ const fast=mine.sh===best.sh&&mine.total===best.total;
+ const speed=row=>row.sh===0?(row.total?'听牌，'+row.total+' 张可胡':'死听，无未见胡张'):row.sh+' 向听，'+row.total+' 张有效进张';
+ const alive=f.players.slice(1).filter(p=>p.win==null);
+ const threats=alive.filter(p=>p.melds.length>=3||p.melds.length>=2&&new Set(p.melds.map(m=>Math.floor(m[0]/9))).size===1);
+ const safeFor=alive.filter(p=>p.missing===Math.floor(t/9));
+ const note=['打 '+label(t)+'，'+speed(mine)+'。'];
+ if(!fast)note.push('只比速度，打 '+label(best.tile)+' 可达 '+speed(best)+'。');
+ else if(mine.total)note.push('在速度最优的选择中。');
+ // 死听可防查叫，但不能直接胡。主动换听、冲大牌、防守均不能只凭向听判错。
+ const keepCall=best.sh===0&&!best.total;
+ const changedWait=best.sh===0&&mine.sh===1;
+ const differentGoal=!fast&&(new Set(without(hand,t).concat(melds.flatMap(m=>m.tiles)).map(x=>Math.floor(x/9))).size===1||
+  !melds.length&&tally(without(hand,t)).reduce((n,c)=>n+Math.floor(c/2),0)>=5);
+ const defense=threats.length>0||f.left<=8||(!fast&&safeFor.length>0&&
+   alive.some(p=>p.missing===Math.floor(t/9)&&p.missing!==Math.floor(best.tile/9)&&p.melds.length));
+ const risk=threats.find(p=>p.missing!==Math.floor(t/9)&&p.melds.every(m=>Math.floor(m[0]/9)===Math.floor(t/9)));
+ if(keepCall)note.push('结构听牌能保叫，若要胡牌仍须换听。');
+ if(changedWait)note.push(f.left<=alive.length?'余墙很短，可能没有下一摸，先考虑查叫损失。':'退听换空间，需比较进听后还剩多少活张。');
+ if(differentGoal)note.push('做大牌还要比较番数和剩余巡数。');
+ if(risk)note.push(seatNames[f.players.indexOf(risk)]+'有多副同门，打这门要防清一色。');
+ if(defense&&safeFor.length)note.push('这张是'+safeFor.map(p=>seatNames[f.players.indexOf(p)]).join('、')+'的定缺门，只能确定不会点给这些人。');
+ const reviewOnly=keepCall||changedWait||differentGoal||defense||rows.length===1||!!splitWin(hand);
+ if(reviewOnly)note.push('本巡单独复盘，不计速度分。');
+ const ok=reviewOnly?null:fast;
+ return {...base,bestTile:best.tile,sh:mine.sh,bestSh:best.sh,myTotal:mine.total,bestTotal:best.total,
+  ok,trade:keepCall||changedWait||differentGoal,defense,risk:!!risk,
+  loss:ok===false?(mine.sh>best.sh?(mine.sh-best.sh)*100:best.total-mine.total):0,note:note.join('')};
+}
+function simScorecard(){
+ const marked=sim.history.filter(h=>typeof h.ok==='boolean');
+ const decisions=marked.length,hits=marked.filter(h=>h.ok).length;
+ return {decisions,hits,acc:decisions?Math.round(hits*100/decisions):0};
+}
+function simCheckReady(u){
+ if(sim.tenpaiTurn==null&&u.hand.length+u.melds.length*3===13&&playerStructSh(u)===0)sim.tenpaiTurn=sim.round;
+}
 function simDiscard(idx){
  if(!sim||sim.phase!=='play'||sim.turnSeat!==0)return;
  const u=sim.players[0];
  const full=u.drawn!=null?[...u.hand,u.drawn]:u.hand.slice();
  const tileOut=full[idx];
  if(!legalSimDiscard(u,tileOut))return;
- const allPubRiver=allVisibleTiles([],u);
- const missingTiles=full.filter(t=>Math.floor(t/9)===u.missing);
-
- // 教练评估（严格基于桌面全部可见牌！）
- let step;
- if(missingTiles.length){
-  step={
-   turn:sim.round,hand:sortHand(full.slice()),discard:tileOut,bestTile:tileOut,
-   ok:true,clearedMissing:true,note:'先清缺门，节奏正确'
-  };
- }else{
-  const visible=allPubRiver.concat(u.melds.flatMap(m=>m.tiles));
-  const ranked=analyze(full,u.missing,visible,u.melds.length);
-  const bestRow=ranked[0], myRow=ranked.find(r=>r.tile===tileOut);
-  const ok=myRow.sh===bestRow.sh&&myRow.total===bestRow.total;
-  const dead=myRow.sh===0&&myRow.total===0;
-  step={
-   turn:sim.round,hand:sortHand(full.slice()),discard:tileOut,bestTile:bestRow.tile,
-   sh:myRow.sh,bestSh:bestRow.sh,myTotal:myRow.total,bestTotal:bestRow.total,ok,
-   note:dead?'注意：虽然结构上已听牌（可保叫），但听口在桌面已无未见牌（死听）'
-    :ok?'最优切牌（'+shText(myRow)+'，'+myRow.total+'张进张）'
-    :myRow.sh>bestRow.sh?'打 '+label(tileOut)+' 退了 '+(myRow.sh-bestRow.sh)+' 向听，推荐打 '+label(bestRow.tile)+'（'+shText(bestRow)+'，'+bestRow.total+'张）'
-    :'向听相同，打 '+label(tileOut)+' 少了 '+(bestRow.total-myRow.total)+' 张有效进张，推荐打 '+label(bestRow.tile)+'（'+bestRow.total+'张）'
-  };
-  if(myRow.sh===0&&sim.tenpaiTurn==null)sim.tenpaiTurn=sim.round;
- }
- // 额外检查是否向对手 2 副同花色清一色警戒放了危险生张
- const dangerOpp=sim.players.find(p=>p.seat!==0&&!p.won&&p.melds.length>=2&&new Set(p.melds.map(m=>Math.floor(m.tiles[0]/9))).size===1);
- if(dangerOpp&&Math.floor(tileOut/9)===Math.floor(dangerOpp.melds[0].tiles[0]/9)&&!dangerOpp.river.includes(tileOut)&&!missingTiles.length){
-  step.note+='（⚠ 对手'+dangerOpp.name+'疑似清一色，此牌是生张！）';
- }
- step.melds=u.melds.map(m=>({type:m.type,tiles:m.tiles.slice()}));
- step.missing=u.missing;
- step.river=allPubRiver.slice();
- step.loss=step.ok?0:((step.sh!=null&&step.bestSh!=null)?(step.sh>step.bestSh?(step.sh-step.bestSh)*100:(step.bestTotal-step.myTotal)):0);
+ const frame=simFrame('play',tileOut);
+ const step=simDecision(frame,tileOut);
  sim.history.push(step);
  sim.lastTip=step;
  full.splice(idx,1);
  u.hand=sortHand(full);
  u.drawn=null;
  u.river.push(tileOut);
+ simCheckReady(u);
  sim.selectedIdx=null;
  resolveAfterDiscard(0,tileOut);
 }
@@ -902,26 +972,26 @@ function simFinish(reason){
  }
  sim.summaryText=lines;
  const u=sim.players[0];
- const totalMoves=sim.history.length;
- const okMoves=sim.history.filter(h=>h.ok).length;
+ const stats=simScorecard();
  // 仅将正常完局（胡牌/流局/全胡）计入长期沙盘战绩，避免中途点“结算复盘”污染胜率与均倍
  if(reason!=='manual'){
   simLogs.unshift({
    time:Date.now(),score:u.score,won:u.won,dealtIn:sim.dealtInCount>0,
-   tenpaiTurn:sim.tenpaiTurn,acc:totalMoves?Math.round(okMoves/totalMoves*100):100,
+   tenpaiTurn:sim.tenpaiTurn,version:23,...stats,
    tags:u.winInfo?u.winInfo.tags:(reason==='wall'?'流局':'结束'),rounds:sim.round
   });
   simLogs.length=Math.min(100,simLogs.length);
   saveSimLogs();
+  if(typeof saveReplay==='function')saveReplay(simLogs[0]);
   // 自动将本局最严重的 1 道门清牌效失误沉淀进错题本，练自己真犯过的错
-  const worstClosed=sim.history.filter(h=>!h.ok&&!h.clearedMissing&&(!h.melds||!h.melds.length)&&h.hand.length===14).sort((a,b)=>(b.loss||0)-(a.loss||0))[0];
+  const worstClosed=sim.history.filter(h=>h.ok===false&&!h.clearedMissing&&(!h.melds||!h.melds.length)&&h.hand.length===14).sort((a,b)=>(b.loss||0)-(a.loss||0))[0];
   if(worstClosed&&worstClosed.loss>=4&&typeof logs!=='undefined'){
+   const time=Date.now();
    const entry={
-    q:{mode:0,level:2,hand:worstClosed.hand.slice(),missing:worstClosed.missing,river:worstClosed.river.slice(),fromSim:true},
-    choice:worstClosed.discard,ok:false,time:Date.now(),id:Date.now()+Math.floor(Math.random()*999),retry:false,assisted:false
+    q:{mode:0,level:2,hand:worstClosed.hand.slice(),missing:worstClosed.missing,river:worstClosed.river.slice(),fromSim:true,simVersion:23},
+    choice:worstClosed.discard,ok:false,time,id:attemptId(time),retry:false,assisted:false
    };
-   logs=[entry,...logs].slice(0,500);
-   try{localStorage.setItem('quetang-v1',JSON.stringify(logs))}catch{saved=false}
+   storeAttempt(entry);
   }
  }
  render();
@@ -990,7 +1060,7 @@ function simView(){
   const pickedSuit=sim.swapPicked.length?suits[Math.floor(u.hand[sim.swapPicked[0]]/9)]:'';
   return '<section class="desk"><div class="meta"><span>4人血战沙盘 · 换三张（'+dirLabel+'）</span>'+button('simstart',icon('swap')+'重开','mini-btn')+'</div>'
    +'<div class="exercise"><h2>开局 13 张，先选 3 张同花色换出</h2>'
-   +'<div class="sub">完整模拟换三张 → 定缺 → 碰/杠/荣胡 → 刮风下雨 → 查花猪/查大叫。'+(sim.swapPicked.length?' 已选 '+sim.swapPicked.length+'/3（'+pickedSuit+'子）':'')+'</div>'
+   +'<div class="sub">实战隐藏听口与出牌点评，教练模式会在出牌后提示。'+button('simcoach',sim.coach?'教练：开':'无提示实战','mini-btn'+(sim.coach?' on':''))+' '+(sim.swapPicked.length?' 已选 '+sim.swapPicked.length+'/3（'+pickedSuit+'子）':'')+'</div>'
    +'<div class="hand sim-hand">'+u.hand.map((t,i)=>{
     const gap=i>0&&Math.floor(u.hand[i-1]/9)!==Math.floor(t/9)?' suit-gap':'';
     return button('simswap'+i,face(t),'tile'+gap+(sim.swapPicked.includes(i)?' selected':''),'title="'+label(t)+'" aria-label="'+label(t)+'"');
@@ -1013,7 +1083,7 @@ function simView(){
 
   const kongs=u.drawn!=null?canSelfKongTiles(u,u.drawn):{an:[],bu:[]};
   const canWinSelf=u.drawn!=null&&canSelfWin(u,u.drawn);
-  const showWait=!canWinSelf&&!sim.pendingDiscard?.win&&u.hand.length+3*u.melds.length===13&&playerStructSh(u)===0;
+  const showWait=sim.coach&&!canWinSelf&&!sim.pendingDiscard?.win&&u.hand.length+3*u.melds.length===13&&playerStructSh(u)===0;
   const ws=showWait?playerClosedWaits(u,u.drawn==null?[]:[u.drawn]):[];
   const full=u.drawn==null?u.hand:[...u.hand,u.drawn];
   const mustClear=sim.phase==='play'&&full.some(t=>Math.floor(t/9)===u.missing);
@@ -1040,7 +1110,7 @@ function simView(){
     +kongs.bu.map(t=>button('simbu'+t,'补杠 '+label(t),'outline')).join('')+'</div>':'';
 
   return '<section class="desk sim-desk"><div class="meta"><span>第 <b>'+sim.round+'</b> 巡 <em>定缺 · '+suits[u.missing]+'</em> <em>余牌 '+sim.wall.length+'</em> <em>战绩 '+(u.score>=0?'+':'')+u.score+'倍</em></span>'
-   +'<span class="meta-btns">'+button('simcoach',sim.coach?'教练：开':'教练：关','mini-btn'+(sim.coach?' on':''))+button('simend','结算复盘','mini-btn')+button('simstart',icon('swap')+'重开','mini-btn')+'</span></div>'
+   +'<span class="meta-btns">'+button('simcoach',sim.coach?'教练：开':'无提示实战','mini-btn'+(sim.coach?' on':''))+button('simend','结算复盘','mini-btn')+button('simstart',icon('swap')+'重开','mini-btn')+'</span></div>'
    +(sim.lastEvent?'<div class="sim-event">'+sim.lastEvent+'</div>':'')
    +'<div class="seat-grid">'+opps+'</div>'
    +(u.melds.length?'<div class="river compact-river"><small>我的副露</small>'+u.melds.map(m=>'<span class="meld">'+m.tiles.map(t=>tile(t,'mini')).join('')+'</span>').join('')+'</div>':'')
@@ -1050,14 +1120,13 @@ function simView(){
    +(mustClear?'<div class="sub">手里还有缺门牌，请先打'+suits[u.missing]+'。</div>':'')
    +'<div class="hand sim-hand">'+fullHtml+'</div>'
    +(sim.phase==='play'?'<div class="actions">'+button('simplay','打出选中牌 '+icon('arrow'),'primary',sim.selectedIdx==null?'disabled':'')+'</div>':'')
-   +(sim.coach&&sim.lastTip?'<div class="coach-tip '+(sim.lastTip.ok?'ok':'warn')+'">第 '+sim.lastTip.turn+' 巡：'+(sim.lastTip.ok?'✓ ':'⚠ ')+sim.lastTip.note+'</div>':'')
+   +(sim.coach&&sim.lastTip?'<div class="coach-tip '+(sim.lastTip.ok==null?'review':sim.lastTip.ok?'ok':'warn')+'">第 '+sim.lastTip.turn+' 巡：'+(sim.lastTip.ok==null?'':sim.lastTip.ok?'✓ ':'⚠ ')+sim.lastTip.note+'</div>':'')
    +'</section>';
  }
  // phase === 'done': 完整战报 + 失误复盘
  const totalMoves=sim.history.length;
- const okMoves=sim.history.filter(h=>h.ok).length;
- const acc=totalMoves?Math.round(okMoves/totalMoves*100):100;
- const mistakesList=sim.history.filter(h=>!h.ok);
+ const {hits,decisions,acc}=simScorecard();
+ const mistakesList=sim.history.filter(h=>h.ok===false);
  return '<section class="desk"><div class="meta"><span>4人血战结算 · 共 '+sim.round+' 巡 <em>定缺 · '+suits[u.missing]+'</em></span>'+button('simstart',icon('swap')+'再来一局','mini-btn')+'</div>'
   +'<div class="exercise">'
   +'<h2>'+(u.won?'本局胡牌！'+u.winInfo.tags.join(' + ')+'（'+u.winInfo.fan+'番·×'+u.winInfo.mult+'）':'本局结束 · 净盈亏 '+(u.score>=0?'+':'')+u.score+' 倍')+'</h2>'
@@ -1065,18 +1134,20 @@ function simView(){
   +'<div class="feedback sim-report">'
   +'<div class="sim-stats">'
   +'<div><b>'+(u.score>=0?'+':'')+u.score+'倍</b><small>本局净盈亏</small></div>'
-  +'<div><b>'+acc+'%</b><small>牌效最优率（'+okMoves+'/'+totalMoves+'手）</small></div>'
-  +'<div><b>'+(sim.tenpaiTurn?'第 '+sim.tenpaiTurn+' 巡':'未听牌')+'</b><small>首次听牌</small></div>'
+  +'<div><b>'+(decisions?acc+'%':'—')+'</b><small>速度最优率（'+hits+'/'+decisions+'手）</small></div>'
+  +'<div><b>'+(sim.tenpaiTurn==null?'未听牌':sim.tenpaiTurn===0?'起手已听':'第 '+sim.tenpaiTurn+' 巡')+'</b><small>首次听牌</small></div>'
   +'</div>'
+  +'<p class="replay-rule">只统计可比较速度的出牌。强制清缺、死听保叫与攻防取舍不参与计分。</p>'
+  +(sim.replaySaved?'<div class="actions">'+button('repquick','盲练本局关键巡','primary')+button('repopen0','完整对局复盘','outline')+'</div>':sim.replaySaved===false?'<p>本局复盘未写入存储，请检查浏览器空间。</p>':'')
   +'<div class="seat-scores">'+sim.players.map(p=>'<span class="'+(p.score>=0?'pos':'neg')+'">'+p.name+' '+(p.score>=0?'+':'')+p.score+'倍（'+(p.won?p.winInfo.tags.join('·'):'未胡')+'）</span>').join('')+'</div>'
   +(sim.summaryText.length?'<div class="lesson"><b>流局结算</b><ul>'+sim.summaryText.map(s=>'<li>'+s+'</li>').join('')+'</ul></div>':'')
   +(sim.missingFeedback?'<p><b>换后定缺：</b>'+sim.missingFeedback.text+'</p>':'')
   +(sim.dealInEvents.length
    ?'<div class="lesson"><b>点炮复盘（少输钱必看 · 共 '+sim.dealInEvents.length+' 次）</b>'+sim.dealInEvents.map((d,idx)=>'<div class="sim-miss-item dealin-item"><b>第 '+d.turn+' 巡</b> · 点炮 '+label(d.tile)+' 给 '+d.winner+'（'+d.tags.join('·')+' −'+d.mult+'倍）'+(d.safeAlts.length?'<div class="safe-alt">仅对该赢家确定安全：'+d.safeAlts.map(x=>label(x.t)+'（'+x.why+'）').join('、')+'</div>':'<div class="safe-alt">手中无该赢家定缺门的合法弃牌。</div>')+'<div class="mini-hand">'+simReplayHand(d.hand,-1,d.tile)+'</div>'+button('simdi'+idx,'送入复盘台 →','mini-btn send-az')+'</div>').join('')+'</div>':'')
-  +'<details class="lesson"><summary>逐巡回放 · '+totalMoves+' 次出牌</summary>'+sim.history.map((m,i)=>'<div class="sim-miss-item"><b>第 '+m.turn+' 巡 · 打 '+label(m.discard)+'</b><p>'+m.note+'</p><div class="mini-hand">'+simReplayHand(m.hand,m.bestTile,m.discard)+'</div>'+button('simtoaz'+i,'从这里推演 →','mini-btn send-az')+'</div>').join('')+'</details>'
+  +'<details class="lesson"><summary>逐巡回放 · '+totalMoves+' 次出牌</summary>'+sim.history.map((m,i)=>'<div class="sim-miss-item"><b>第 '+m.turn+' 巡 · 打 '+label(m.discard)+'</b><p>'+m.note+'</p><div class="mini-hand">'+simReplayHand(m.hand,m.ok===false?m.bestTile:m.discard,m.discard)+'</div>'+button('simtoaz'+i,'从这里推演 →','mini-btn send-az')+'</div>').join('')+'</details>'
   +(mistakesList.length
-   ?'<div class="lesson"><b>关键失误巡复盘（共 '+mistakesList.length+' 手可改进）</b>'+mistakesList.map(m=>'<div class="sim-miss-item"><b>第 '+m.turn+' 巡</b> · '+m.note+'<div class="mini-hand">'+simReplayHand(m.hand,m.bestTile,m.discard)+'</div>'+button('simtoaz'+sim.history.indexOf(m),'送入复盘台 →','mini-btn send-az')+'</div>').join('')+'</div>'
-   :'<p class="pro-tip">整局零失误！每一手都打出了最高牌效或正确清缺。</p>')
+   ?'<div class="lesson"><b>速度复盘（共 '+mistakesList.length+' 手可改进）</b>'+mistakesList.map(m=>'<div class="sim-miss-item"><b>第 '+m.turn+' 巡</b> · '+m.note+'<div class="mini-hand">'+simReplayHand(m.hand,m.bestTile,m.discard)+'</div>'+button('simtoaz'+sim.history.indexOf(m),'送入复盘台 →','mini-btn send-az')+'</div>').join('')+'</div>'
+   :'<p class="pro-tip">'+(decisions?'本局计分出牌没有明显的速度损失。':'本局暂无可单独评价速度的出牌。')+'</p>')
   +'</div>'
   +'<div class="actions">'+button('simstart','再来一局 '+icon('arrow'),'primary')+button('page2','查看沙盘战绩','outline')+button('page0','返回训练场','outline')+'</div>'
   +'</div></section>';
