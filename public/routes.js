@@ -72,6 +72,7 @@ function routeCards(state,pair,editable){
 // 只在第一摸降向听时才可能两摸降两步。逐个尝试合法弃牌，再按第二摸有效张数选优。
 function progressInTwo(state,row,seen){
  const hand=without(state.hand,row.tile),fixed=state.melds?.length||0;
+ const locked=(state.melds||[]).flatMap(m=>m.tiles);
  const suitsLeft=[0,1,2].filter(s=>s!==state.missing);
  const plans=row.draws.map(([t,n])=>{
   const drawn=hand.concat(t),c=tally(drawn);
@@ -79,8 +80,8 @@ function progressInTwo(state,row,seen){
   let best={t,n,count:0};
   for(const d of new Set(drawn)){
    c[d]--;
-   if(distance(c,suitsLeft,fixed)===row.sh-1){
-    const next=drawProgress(c,state.missing,seen,fixed);
+   if(distance(c,suitsLeft,fixed,locked)===row.sh-1){
+    const next=drawProgress(c,state.missing,seen,fixed,locked);
     if(next.total>best.count)best={t,n,discard:d,count:next.total};
    }
    c[d]++;
@@ -203,10 +204,24 @@ function routeSelection(ranked){
  comparePicks=[first,second].filter(Boolean).map(r=>r.tile);
  return [first,second].filter(Boolean);
 }
+function routeGoals(st,ranked){
+ const top=ranked[0],dead=top.sh===0&&!top.total;
+ const keep=ranked.filter(r=>r.sh===top.sh&&r.total===top.total).map(r=>label(r.tile)).join('、');
+ const candidates=ranked.filter(r=>r.sh<2).map(r=>({r,s:routeStats(st,r)}));
+ const max=Math.max(0,...candidates.map(x=>x.s.ways));
+ const winners=candidates.filter(x=>x.s.ways===max);
+ const names=winners.map(x=>label(x.r.tile)).join('、');
+ const forecast=max?'两摸内自摸优先打 '+names+'（'+routePercent(max,winners[0].s.total)+'）':'按已见牌，两摸内没有自摸路线';
+ return {dead,keep,winners,forecast,short:dead?'仅保叫可打 '+keep+'，没有未见胡张。'+forecast:'按向听与进张推荐打 '+keep};
+}
 function routePanel(ranked){
  const pair=routeSelection(ranked);
- azLastReport+='\n'+routeReport(az,pair);
- return '<div id="routeBox"><h3>多路线比较</h3><p>下拉可选任意弃牌。每条路线都能继续摸打。</p>'+routeCards(az,pair,true)+(pair.length===2&&pair[0].sh===pair[1].sh?diffDrawsHtml(...pair):'')+'</div>';
+ const goals=routeGoals(az,ranked);
+ const note=ranked[0].sh<2?'<div class="route-goal'+(goals.dead?' dead':'')+'"><strong>'+goals.forecast+'</strong>'+
+  (goals.dead?'这手只能保叫，必须改听才有机会胡。':'')+'按所有合法弃牌比较，允许改听。若已没两次摸牌机会，应优先看实际余墙和查叫。</div>':'';
+ azLastReport+='\n'+(ranked[0].sh<2?goals.forecast+'\n':'')+routeReport(az,pair);
+ return note+'<div id="routeBox"><h3>多路线比较</h3><p>下拉可选任意弃牌。每条路线都能继续摸打。</p>'+routeCards(az,pair,true)+(pair.length===2&&pair[0].sh===pair[1].sh?diffDrawsHtml(...pair):'')+
+ (ranked.length>=2?button('modelaz','同局模拟 · 比胡率、点炮与净收益','chosen'):'')+'</div>';
 }
 function routeReport(state,pair){
  return pair.map(r=>{
@@ -283,7 +298,7 @@ function labView(){
   const f=evaluateFan(st.hand,{extra:st.melds.flatMap(m=>m.tiles),open:!!st.melds.length,jingou:st.melds.length===4});
   info='<h3>已胡 · '+f.tags.join(' + ')+' · '+f.fan+' 番</h3>'+groupText(groups);
  }else if(waiting){
-  const progress=forced?null:drawProgress(tally(st.hand),st.missing,seen,st.melds.length);
+  const progress=forced?null:drawProgress(tally(st.hand),st.missing,seen,st.melds.length,st.melds.flatMap(m=>m.tiles));
   const ws=progress?.sh===0?waits(st.hand,knownTiles(st),st.missing):[];
   info=forced?'手里还有缺门。摸牌后先清缺。':progress.sh?progress.sh+' 向听 · '+progress.draws.length+' 种有效进张，共 '+progress.total+' 张':ws.length?'已听 · '+summaryOuts(ws):'死听 · 尝试摸牌改良';
   const tip=forced?'':progress.sh?'绿色外框为有效进张。':'金色为当前胡张。';
@@ -295,7 +310,7 @@ function labView(){
   info='先打缺门（'+suits[st.missing]+'）。';
  }else{
   const ranked=rankState(st),top=ranked[0];
-  info='点击手牌打出 · 速度优先可打 '+ranked.filter(r=>r.sh===top.sh&&r.total===top.total).map(r=>label(r.tile)).join('、')+'（'+shText(top)+'，'+top.total+' 张'+(top.sh?'进张':'可胡')+'）';
+  info='点击手牌打出 · '+routeGoals(st,ranked).short+(top.sh===0&&!top.total?'':'（'+shText(top)+'，'+top.total+' 张'+(top.sh?'进张':'可胡')+'）');
  }
  const action=waiting?'摸牌':groups?'已胡':'出牌';
  const history=lab.paths.map((p,i)=>button('azswitch'+i,'<b>路线 '+(i?'B':'A')+'</b> '+(p.slice(1).map(s=>s.move).join(' → ')||'起手'),i===lab.slot?'current':'')).join('');

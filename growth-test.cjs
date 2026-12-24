@@ -11,9 +11,9 @@ return {attemptId,growthDay,independent,nextReview,reviewEntries,reviewState,ski
  commitBackup,growthDefaults,storeAttempt,carry:()=>growth.carry,profile:()=>skillProfile(logs,growth.checks),
  tableTask,sequenceTask,sequenceBestChoice,seeded,stages,allModes,examples,question,analyze};
 `)();
-assert.equal(stages.length,29);
+assert.equal(stages.length,42);
 assert.equal(examples.length,stages.length);
-assert.equal(allModes.length,15);
+assert.equal(allModes.length,28);
 const zero=Date.UTC(2026,0,1,16),day=growthDay(zero);
 assert.equal(growthDay(zero-1),day-1);
 const roll=seeded(6823);

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=['engine','art','lessons','course','reader','strategy','real','analyzer','routes','replay','growth']
+const src=['engine','art','lessons','course','reader','strategy','real','analyzer','routes','replay','live','growth']
  .map(n=>fs.readFileSync('public/'+n+'.js','utf8')).join('\n');
 const game=new Function('Math',src+`
  let logs=[],page=0,saved=true;
@@ -9,7 +9,7 @@ const game=new Function('Math',src+`
  Math.random=()=>rand(4294967296)/4294967296;
  return {get sim(){return sim},get simLogs(){return simLogs},get logs(){return logs},
   simScorecard,simDecision,repKeyFrames,repPlayOptions,repValidChoice,validReplays,repCoach,repActionName,simSnapshot,repReceived,
-  get replays(){return replays},replayAction,get repSession(){return repSession},
+  get replays(){return replays},replayAction,get repSession(){return repSession},get checks(){return growth.checks},
   startSim,simConfirmExchange,simChooseMissing,simFinish,simHandleClaim,simUserSelfAction,simDiscard,simAction,
   aiPickExchange,rankMissingSuits,canSelfWin,canSelfKongTiles,legalSimDiscard,allVisibleTiles,
   analyze,analyzeOpenHand,parseTileInput,tally,splitWin,waits,without,defenseTask,distance};
@@ -127,11 +127,42 @@ game.replayAction('repconfirm');
 assert(game.repSession.answered);
 assert(game.validReplays(game.replays));
 assert.equal(game.replays[0].attempts.length,1);
+// 看过战报后即使重新进入关键巡也只能算复习。旧回放缺少新版标记仍能读取。
+const old=JSON.parse(archive);
+for(const g of old){delete g.mode;delete g.recall;delete g.revealed}
+assert(game.validReplays(old));
+const startN=game.checks.length;
+game.replayAction('repopen',1);
+game.replayAction('repreveal');
+game.replayAction('repopen',1);
+game.replayAction('repbegin');
+for(const i of game.replays[1].keys){
+ const f=game.replays[1].frames[i];
+ for(const t of [].concat(f.choice))game.replayAction('reppick',t);
+ game.replayAction('repconfirm');
+ game.replayAction('repnext');
+}
+assert.equal(game.checks.length,startN);
+assert(game.replays[1].revealed&&game.replays[1].attempts.every(a=>a.blind===false));
 const reviewed=JSON.stringify(game.replays);
 game.startSim();
 game.simFinish('manual');
 assert.equal(JSON.stringify(game.replays),reviewed);
 assert.equal(game.simLogs.length,32,'中途结算不能计入战绩');
+
+// 自己的副露已经锁死三张，剩余一张不可能再配将。108 张真实分布，另三家均无叫。
+game.startSim();
+const end=game.sim;
+const hands=['123456789万 2条','114477万 1135589筒','225588万 1346699条','336699万 2446678筒'].map(read);
+for(let i=0;i<4;i++)Object.assign(end.players[i],{hand:hands[i],missing:[2,1,2,1][i],melds:i===0?[{type:'pong',tiles:[10,10,10]}]:[]});
+const left=tally(hands.flat().concat([10,10,10])).flatMap((n,t)=>Array(4-n).fill(t));
+left.forEach((t,i)=>end.players[i%4].river.push(t));end.wall=[];
+game.simFinish('wall');checkState();
+assert.deepEqual(end.players.map(p=>p.score),[0,0,0,0]);
+assert.equal(analyzeOpenHand(hands[0],end.players[0].melds,2,[]).sh,1);
+// 换牌点评与建议同源。
+const opening=read('578万 12456条 12469筒');
+assert(game.aiPickExchange(opening).every(t=>suit(t)===game.rankMissingSuits(opening).find(r=>r.cnt>=3).s));
 
 // 我补 7 万被抢杠。2 万是此前的荣胡牌，1 万是另一家已展示的自摸牌。
 game.startSim();

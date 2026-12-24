@@ -55,7 +55,7 @@ async function verify(browser,width){
    await click('stage'+stage);
    await check('stage '+stage);
    if(stage<=26){
-    if(stage===24)await click('seqlevel4');
+    if(stage===24){await click('seqlevel4');await click('seqlevel0')}
     const picks=await p.evaluate(()=>sequenceBestChoice(q).split(','));
     for(const n of picks){
      await click('seqpick'+n);await click('seqgo');
@@ -83,7 +83,7 @@ async function verify(browser,width){
   }
   await p.reload();
   assert(await p.evaluate(()=>saved&&[24,25,26,27,28].every(i=>stageStats(i).hits===1)&&logs.length===12));
-  await click('simstart');
+  await click('simstart');await click('simspeed0');
   const swap=await p.evaluate(()=>{
    const h=sim.players[0].hand.slice();
    return aiPickExchange(h).map(t=>{const i=h.indexOf(t);h[i]=-1;return i});

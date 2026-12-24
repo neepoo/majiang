@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
 const levels=['初级','中级','高级'];
 const tips=['先找成组的顺子和刻子，再看哪些孤张很难与其他牌组成搭子。双击手牌或按 Enter 可直接打出。','先按万、条、筒分组，优先记住出现两次以上的牌。','每种牌有 4 张。先减去自己手里的，再减去牌河里已出现的。'];
-const pageNames=['训练场','错题本','训练记录','每日一题','学习路线','牌理课堂','4人血战沙盘','复盘分析台','对局复盘','今日计划'];
+const pageNames=['训练场','错题本','训练记录','每日一题','学习路线','牌理课堂','4人血战沙盘','复盘分析台','对局复盘','今日计划','个人教练','同局模拟'];
 let logs=[],saved=true;
 try{logs=JSON.parse(localStorage.getItem('quetang-v1')||'[]')}catch{saved=false}
 let pace=0; // 0=不限时, 8=8秒, 12=12秒
@@ -46,10 +46,11 @@ function start(mode=0,level=0,old=null,task=null,from=null){
  assisted=false;
  retry=old;
  retryFrom=old?(from??page):null;
- q=task||old?.q||(mode>=13?tableTask(mode,level):mode>=10?sequenceTask(mode,level):mode===9?retreatTask():mode===8?defenseTask():mode>=3?special(mode,level):question(mode,level,mode===0&&!level&&!logs.length&&!q));
+ q=task||old?.q||(mode>=15?build24(mode,level):mode>=13?tableTask(mode,level):mode>=10?sequenceTask(mode,level):mode===9?retreatTask():mode===8?defenseTask():mode>=3?special(mode,level):question(mode,level,mode===0&&!level&&!logs.length&&!q));
  rows=mode===0?analyze(q.hand,q.missing,q.river):null;
  choice=index=null; result=null; phase='ready'; page=q.day?3:0; hint=false;paceLeft=pace;
- if(q.mode>=13)tableBegin();
+ if(q.mode>=15)(isReading24(q.mode)?read24Begin:advBegin)();
+ else if(q.mode>=13)tableBegin();
  else if(q.mode>=10)sequenceBegin();
  render();
  startedAt=Date.now();
@@ -62,7 +63,7 @@ function render(){
  const done=today().length;
  const levelLabels=q.mode===4?['初级·五连','中级·七张','高级·清一色']:levels;
  const subBar=()=>{
-  if(q.mode>=13&&!retry)return levels.map((v,i)=>button('level'+i,v,q.level===i?'chosen':'')).join('');
+  if(q.mode>=13&&q.mode<15&&!retry&&!q.day)return levels.map((v,i)=>button('level'+i,v,q.level===i?'chosen':'')).join('');
   if(q.day||q.stage!=null||q.mode>=9)return '<b>'+allModes[q.mode]+'</b>';
   if(q.mode===3)return ['混合','换三张','定缺'].map((v,i)=>button('kind'+i,v,(q.filter||0)===i?'chosen':'')).join('');
   if(q.mode===5)return ['混合','碰牌','暗杠'].map((v,i)=>button('kind'+i,v,(q.filter||0)===i?'chosen':'')).join('');
@@ -74,7 +75,7 @@ function render(){
  const paceHtml=showPace?'<div class="pace-wrap"><progress id="paceBar" class="pace-progress'+(paceLeft<=3?' urgent':'')+'" max="100" value="'+Math.round(paceLeft/pace*100)+'"></progress><span id="paceSec" class="'+(paceTimedOut?'urgent-txt':'')+'">'+(paceTimedOut?'已超时':paceLeft+'秒')+'</span></div>':'';
 
  $('#content').innerHTML=(saved?'':'<p>部分本地记录无法读取或保存。请检查存储权限，并及时导出备份。</p>')
-  +(page===9?planView():page===8?replayView():page===7?analyzerView():page===6?simView():page===5?reader():page===4?course():page===1||page===2?historyView():`
+  +(page===11?modelView():page===10?coachView():page===9?planView():page===8?replayView():page===7?analyzerView():page===6?simView():page===5?reader():page===4?course():page===1||page===2?historyView():`
  ${q.day?dailyHeader():q.stage!=null?stageIntro():`
  ${trainingDashboard()}
  <div class="modes">${modes.map((m,i)=>button('mode'+i,'<span class="art">'+tiles([[2,4],[10,12],[19,22]][i])+'</span><span>'+m+'<small>'+['选出最佳出牌','限时记忆牌河','计算未见张数'][i]+'</small></span>'+(q.mode===i?icon('check'):''),q.mode===i?'active':'')).join('')}</div>
@@ -87,7 +88,9 @@ function render(){
   ${button('mode5','碰杠决策',q.mode===5?'chosen':'')}
   ${button('mode8',icon('shield')+'防守与查叫',q.mode===8?'chosen':'')}
  </div>
- ${advancedButtons()}`}
+ ${advancedButtons()}
+ <div class="coach-entry"><span><b>实战决策</b>从整手牌里找出攻守兼备的打法</span>
+ ${button('stage29','向听盲测')}${button('stage33','好牌做大')}${button('stage39','攻守兼备')}${button('page4','全部 42 关 '+icon('arrow'))}</div>`}
  <div class="toolbar"><div class="levels">${subBar()}</div>
  <div class="goal">${icon('target')}今日新题 <strong>${done}</strong> / 10 题 <progress max="10" value="${Math.min(done,10)}"></progress></div></div>
  <section class="desk"><div class="meta"><span>${retry?'重练':q.day?'每日一题':q.stage!=null?'课程训练':'第 '+String(1+today().filter(l=>l.q.mode===q.mode&&!l.retry).length-(result&&!retry?1:0)).padStart(2,'0')+' 题'} ${q.missing==null?'':'<em>定缺 · '+suits[q.missing]+'</em>'}${q.flush?' <em>清一色 · 2番起</em>':''}</span>
@@ -97,6 +100,7 @@ function render(){
  <div class="advice">${icon('bulb')}<b>训练小贴士</b><span>${growthTips[q.mode-10]||tips[q.mode]||['换三张优先清弱门、不送连续两面张；换后按新 13 张重新定缺。','清一色先划顺刻再逐位试将，留意七对/龙七对听口。','碰牌兼顾提速与结构弹性；龙七对千万别手滑暗杠。','先试不同的拆法，选向听数最低的一种。','比较净收益时，把真实番数倍数、点炮风险与查叫都算进去。','血战铁律：对手不胡定缺门；川麻无吃，“壁（断张）”威力极强；残局先清花猪再保叫。','先数保听能直接胡的牌，再看退听后哪些摸牌能换来宽听。'][q.mode-3]}</span></div>`);
 }
 function exercise(){
+ if(q.mode>=15)return isReading24(q.mode)?read24View():advView();
  if(q.mode>=13)return tableView();
  if(q.mode>=10)return sequenceView();
  if(q.mode===9)return retreatView();
@@ -151,15 +155,16 @@ function feedback(){
  if(result.timedOut||result.assisted)s+='<p class="assisted">'+[result.timedOut?'已超时':'',result.assisted?'使用过提示':''].filter(Boolean).join(' · ')+'，本次不计独立答对。</p>';
  if(result.review)s+='<p class="reviewdue">'+reviewText(result)+'</p>';
  else if(retry&&reviewState(retry))s+='<p class="reviewdue">已完成四次到期复习，本题已掌握。</p>';
- s+=(q.mode>=13?tableReview():q.mode>=10?sequenceReview():q.mode===9?retreatReview():q.mode===8?defenseReview():q.mode>=6?strategyReview():teaching())+(!q.mode?comparison():'')+'</div>';
+ s+=(q.mode>=15?(isReading24(q.mode)?read24Review():advReview()):q.mode>=13?tableReview():q.mode>=10?sequenceReview():q.mode===9?retreatReview():q.mode===8?defenseReview():q.mode>=6?strategyReview():teaching())+(!q.mode?comparison():'')+'</div>';
  const chainBtn=(q.mode===3&&q.exchange&&!q.chained)?button('chain','模拟收到 3 张牌 → 接着定缺 '+icon('arrow'),'primary'):'';
  if(retry){
-  const backLabel=retryFrom===9?'返回今日计划':retryFrom===3?'返回每日一题':retryFrom===2?'返回训练记录':'返回错题本';
+  const backLabel=retryFrom===10?'返回个人教练':retryFrom===9?'返回今日计划':retryFrom===3?'返回每日一题':retryFrom===2?'返回训练记录':'返回错题本';
   return s+'<div class="actions">'+chainBtn+button('next',backLabel,chainBtn?'outline':'primary')+'</div>';
  }
  if(q.day)return s+'<div class="actions">'+chainBtn+button('again','重做本题','outline')+button('practice','同类练习',chainBtn?'outline':'primary')+'</div>';
  if(q.stage!=null){
   const st=stageStats(q.stage);
+  if(guidedQuestion(q))return s+'<p>指定向听和带练不计通关。切回混合盲测或随机实战后再考核。</p>'+button('next','下一题','primary');
   return s+'<p>本关最近 '+st.n+' 题 · 独立答对 '+st.hits+' 题'+(st.pass?' · 已通过':'')+'</p><div class="actions">'+chainBtn+button(st.pass?'page4':'next',st.pass?'继续学习路线':'下一题',chainBtn?'outline':'primary')+'</div>';
  }
  return s+'<div class="actions">'+chainBtn+button('next','下一题 '+icon('arrow'),chainBtn?'outline':'primary')+'</div>';
@@ -185,7 +190,7 @@ function simStatsCard(){
 }
 function weaknessCard(){
  const stats=allModes.map((m,i)=>{
-  const recent=logs.filter(l=>!l.retry&&!l.q.fromSim&&l.q.mode===i).slice(0,30);
+  const recent=logs.filter(l=>!l.retry&&!l.q.fromSim&&!guidedQuestion(l.q)&&l.q.mode===i).slice(0,30);
   const ok=recent.filter(independent).length;
   return {i,name:m,n:recent.length,ok,pct:recent.length?Math.round(ok/recent.length*100):null};
  });
@@ -202,9 +207,9 @@ function historyView(){
  const filterBar=page===1&&usedModes.length?'<div class="filter-chips">'+button('mfilter99','全部 ('+allMistakes.length+')',mistakeFilter<0?'chosen':'')+usedModes.map(m=>button('mfilter'+m,allModes[m]+' ('+allMistakes.filter(l=>l.q.mode===m).length+')',mistakeFilter===m?'chosen':'')).join('')+'</div>':'';
  const backupBar=page===2?'<div class="backup-bar"><span>练习与沙盘记录仅存当前浏览器，可随时导出备份：</span>'+button('export','导出备份 JSON','chosen')+button('import','导入备份','chosen')+'<input id="importFile" type="file" accept=".json" hidden></div>':'';
  return '<section class="panel"><h2>'+pageNames[page]+'</h2>'
-  +(page===2?'<div class="quickbar">'+button('page9','今日计划','chosen')+button('rephome','对局复盘','chosen')+'</div>'+skillCards(skillProfile(logs,growth.checks))+weeklyTrend()+simStatsCard()+'<details class="diagnostic"><summary>薄弱模块诊断</summary>'+weaknessCard()+'</details>'+backupBar:
+  +(page===2?'<div class="quickbar">'+button('page10','个人教练','chosen')+button('page9','今日计划','chosen')+button('rephome','对局复盘','chosen')+'</div>'+skillCards(skillProfile(logs,growth.checks))+weeklyTrend()+simStatsCard()+'<details class="diagnostic"><summary>薄弱模块诊断</summary>'+weaknessCard()+'</details>'+backupBar:
  '<p>答错、看过提示或超时的题都会加入。按第 1、3、7、14 天复习，连续四次到期独立答对即掌握。提前答对不跳级。</p>'+filterBar)
-  +(items.length?items.map(l=>'<div class="entry"><span>'+allModes[l.q.mode]+' · '+(l.q.day?'每日题 '+dayText(l.q.day).slice(5):l.q.stage!=null?'第 '+(l.q.stage+1)+' 关':levels[l.q.level]||'')+'<small>'+new Date(l.time).toLocaleString()+'　'+(l.retry?'重练 · ':l.q.fromSim?'沙盘 · ':'')+(l.assisted?'看过提示 · ':'')+(l.timedOut?'超时 · ':'')+(l.ok?'正确':'错误')+'</small>'+(page===1?'<small class="when">'+reviewText(l)+'</small>':'')+'</span><span class="preview">'+tiles((l.q.mode===1?[]:(l.q.hand||[])))+'</span>'+button(logs.includes(l)?'redo'+logs.indexOf(l):'carried'+growth.carry.indexOf(l),outdated(l.q)?'练新版':page===1&&reviewState(l).due>dayNumber()?'提前练':'重练','chosen')+'</div>').join(''):'<p>这里暂时没有题目。</p>')
+  +(items.length?items.map(l=>'<div class="entry"><span>'+allModes[l.q.mode]+' · '+(l.q.day?(l.q.extension?'实战加练 ':'每日题 ')+dayText(l.q.day).slice(5):l.q.stage!=null?'第 '+(l.q.stage+1)+' 关':levels[l.q.level]||'')+'<small>'+new Date(l.time).toLocaleString()+'　'+(l.retry?'重练 · ':l.q.fromSim?'沙盘 · ':'')+(l.assisted?'看过提示 · ':'')+(l.timedOut?'超时 · ':'')+(l.ok?'正确':'错误')+'</small>'+(page===1?'<small class="when">'+reviewText(l)+'</small>':'')+'</span><span class="preview">'+tiles((l.q.mode===1?[]:(l.q.hand||[])))+'</span>'+button(logs.includes(l)?'redo'+logs.indexOf(l):'carried'+growth.carry.indexOf(l),outdated(l.q)?'练新版':page===1&&reviewState(l).due>dayNumber()?'提前练':'重练','chosen')+'</div>').join(''):'<p>这里暂时没有题目。</p>')
   +button('page0','回训练场','primary')+'</section>';
 }
 function hideRiver(){clearInterval(timer);phase='answer';if(page===0||page===3)render()}
@@ -217,7 +222,8 @@ function submit(){
  if(!canSubmit())return;
  clearInterval(paceTimer);
  let ok;
- if(q.mode>=13)ok=tableCorrect(q,choice);
+ if(q.mode>=15)ok=(isReading24(q.mode)?read24Correct:advCorrect)(q,choice);
+ else if(q.mode>=13)ok=tableCorrect(q,choice);
  else if(q.mode>=10)ok=sequenceCorrect(q,choice);
  else if(!q.mode) ok=best(rows.find(r=>r.tile===choice));
  else if(q.mode===3&&q.exchange) ok=evalExchangePick(q,(choice||'').split(',').filter(Boolean).map(Number)).ok;
@@ -269,6 +275,11 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-action]');
  if(!el)return;
  const [,a,v]=el.dataset.action.match(/^([a-z]+)(\d*)$/),i=Number(v);
+ if(page===11&&a==='page')stopModel();
+ if(a.startsWith('coach')||a.startsWith('model'))return coachAction(a,i);
+ if(a.startsWith('rd'))return read24Action(a,i);
+ if(a.startsWith('adv'))return advAction(a,i);
+ if(a==='jump')return document.getElementById('group'+i)?.scrollIntoView({block:'start'});
  if(a.startsWith('rep'))return replayAction(a,i);
  if(a.startsWith('seq'))return sequenceAction(a,i);
  if(a.startsWith('tbl'))return tableAction(a,i);
@@ -283,7 +294,7 @@ document.addEventListener('click',e=>{
  }
  if(a==='mfilter'){mistakeFilter=i===99?-1:i;return render()}
  if(a==='drill'){
-  if(i>=9)return launchStage(23+i-9);
+  if(i>=9)return launchStage(i+14);
   if(i===6)return launchStage(14);
   if(i===7)return launchStage(19);
   if(i===8)return start(8,0);
@@ -300,11 +311,11 @@ document.addEventListener('click',e=>{
  if(a==='chapter'||a==='quiz')return readAction(a,i);
  if(a==='mode')return start(i,i===3||i===5||i===8?0:q.level);
  if(a==='kind')return filtered(i);
- if(a==='day')return launchDay(i);
- if(a==='again')return launchDay(q.day,true);
- if(a==='practice')return start(q.mode,q.level);
+ if(a==='day'||a==='extra')return launchDay(i,false,a==='extra');
+ if(a==='again')return launchDay(q.day,true,!!q.extension);
+ if(a==='practice')return q.extension?launchStage(q.mode+14,q.level):start(q.mode,q.level);
  if(a==='skill'||a==='plan'){window.scrollTo(0,0);return runSkill(i,a==='plan')}
- if(a==='stage'){window.scrollTo(0,0);return launchStage(i)}
+ if(a==='stage'||a==='quick'){window.scrollTo(0,0);return launchStage(i)}
  if(a==='level'&&q.targeted&&q.mode>=13)return start(q.mode,i,null,{...tableTask(q.mode,i,random,q.kind),stage:q.stage,targeted:true});
  if(a==='level')return q.stage!=null?launchStage(q.stage,i):start(q.mode,i);
  if(a==='redo'||a==='carried'||a==='due'){
@@ -314,14 +325,14 @@ document.addEventListener('click',e=>{
   if(outdated(l.q)){
    // 旧版问题用同类的新题重练，沿用原记录 ID，练对即可移出错题本。
    const x=l.q;
-   const task=x.day?daily(x.day):x.mode===7?evScenario():x.mode===8?defenseTask(random,x.kind):special(x.mode,x.level,random,x.mode===3?(x.exchange?'exchange':'missing'):'kong');
+   const task=x.day?(x.extension?dailyExtra(x.day):daily(x.day)):x.mode===14?tableTask(14,x.level,random,x.kind):x.mode===7?evScenario():x.mode===8?defenseTask(random,x.kind):special(x.mode,x.level,random,x.mode===3?(x.exchange?'exchange':'missing'):'kong');
    return start(task.mode,task.level,l,{...task,stage:x.stage},from);
   }
   return start(l.q.mode,l.q.level,l,null,from);
  }
  if(a==='page'){
   if(i===1)mistakeFilter=-1;
-  if(i===7){lab=null;replaySource=null;comparePicks=[]}
+  if(i===7){lab=null;replaySource=null;comparePicks=[];azContext=null}
   window.scrollTo(0,0);
   if(i===3&&page===3&&q.day)return;
   if(i===3)return launchDay(dayNumber());
@@ -332,7 +343,7 @@ document.addEventListener('click',e=>{
  if(a==='skip'||a==='next'){
   if(a==='next'&&retry){
    const dest=retryFrom??1;
-   if(dest===3)return launchDay(q.day);
+   if(dest===3)return launchDay(q.day,false,!!q.extension);
    start();page=dest;return render();
   }
   if(q.targeted&&q.mode>=13)return start(q.mode,q.level,null,{...tableTask(q.mode,q.level,random,q.kind),stage:q.stage,targeted:true});
@@ -414,7 +425,7 @@ let currentDay=dayNumber();
 setInterval(()=>{
  const now=dayNumber();
  if(now===currentDay)return;
- if(page===3&&q.day===currentDay&&!retry&&phase!=='watch'&&choice===null)launchDay(now);
+ if(page===3&&q.day===currentDay&&!retry&&phase!=='watch'&&choice===null&&q.mode<10)launchDay(now);
  else render();
  currentDay=now;
 },15000);

@@ -44,7 +44,7 @@ function stageStats(i){
 }
 function recordStage(l){
  const i=l.q.stage;
- if(i==null||l.retry)return;
+ if(i==null||l.retry||guidedQuestion(l.q))return;
  progressData[i]=[independent(l),...(progressData[i]||[])].slice(0,5);
  try{localStorage.setItem('quetang-course',JSON.stringify(progressData))}catch{saved=false}
 }
@@ -62,32 +62,38 @@ function weeklyTrend(){
 function course(){
  const progress=stages.map((_,i)=>stageStats(i));
  const next=progress.findIndex(s=>!s.pass);
- const records=logs.filter(l=>!l.retry&&l.q.stage!=null);
+ const records=logs.filter(l=>!l.retry&&!guidedQuestion(l.q)&&l.q.stage!=null);
  const rate=a=>a.length?Math.round(a.filter(l=>independent(l)).length/a.length*100)+'%':'—';
  const quick=[
   ['page5','牌理课堂 36 节'],
   ['stage14','判断向听'],['stage15','三向听'],['stage16','两向听'],
   ['stage17','一向听'],['stage18','选听口'],['stage19','比期望'],
-  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉'],['stage23','向听倒退'],...stages.slice(24).map(([m],k)=>['stage'+(24+k),allModes[m]])
+  ['stage20','清一色听口'],['stage21','避炮查叫'],['stage22','读壁推拉'],['stage23','向听倒退'],...stages.slice(24,29).map(([m],k)=>['stage'+(24+k),allModes[m]])
  ];
+ const groups={0:'起步 · 拆牌与读牌',5:'基础 · 进张与听口',14:'进阶 · 向听与收益',20:'局势 · 攻防与退听',24:'连续判断 · 读牌与摸打',29:'实战一 · 从烂牌到做大',36:'实战二 · 观察与应变',41:'毕业考核'};
  return `<section class="panel course"><h2>学习路线</h2>
- <div class="quickbar">${quick.map(([a,t])=>button(a,t,'chosen')).join('')}</div>
- <p>已通过 ${progress.filter(s=>s.pass).length} / ${stages.length} 关　·　每关最近 5 道新题，独立答对 4 道即通过。提示、超时、重练不计入独立答对。</p>
+ <div class="quickbar course-jump">${[0,5,14,20,24,29,36,41].map(i=>button('jump'+i,groups[i].split(' · ')[0],'chosen')).join('')}</div><details><summary>快速选择专项</summary><div class="quickbar">${quick.map(([a,t])=>button(a.replace('stage','quick'),t,'chosen')).join('')}</div></details>
+ <p>已通过 ${progress.filter(s=>s.pass).length} / ${stages.length} 关　·　每关最近 5 道新题，独立答对 4 道即通过。提示与超时不算独立答对。重练、指定向听与带练不计通关。</p>
  <p>课程独立正确率　此前 10 题 ${rate(records.slice(10,20))} → 最近 10 题 ${rate(records.slice(0,10))}</p>
  ${button('stage'+(next<0?0:next),next<0?'从头复习':'继续第 '+(next+1)+' 关 · '+stages[next][2],'primary')}
- ${stages.map((s,i)=>'<div class="entry"><span><b>'+(i+1)+'　'+s[2]+'</b><small>'+s[3]+'</small><small>'+(progress[i].pass?'已通过':'已练 '+progress[i].n+'/5')+' · 独立答对 '+progress[i].hits+' 题</small></span>'+button('stage'+i,progress[i].pass?'复习':'练习','chosen')+'</div>').join('')}</section>`;
+ ${stages.map((s,i)=>(groups[i]?'<h3 id="group'+i+'">'+groups[i]+'</h3>':'')+'<div class="entry"><span><b>'+(i+1)+'　'+s[2]+'</b><small>'+s[3]+'</small><small>'+(progress[i].pass?'已通过':'已练 '+progress[i].n+'/5')+' · 独立答对 '+progress[i].hits+' 题</small></span>'+button('stage'+i,progress[i].pass?'复习':'练习','chosen')+'</div>').join('')}</section>`;
 }
 function launchStage(i,level){
  const [m,base,,,kind]=stages[i],l=level??base;
  const recent=logs.filter(r=>r.q.stage===i).slice(0,5);
  let task,attempts=0;
- do{task=m>=13?tableTask(m,l):m>=10?sequenceTask(m,l):i===23?retreatTask():m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
+ do{task=m>=15?build24(m,l):m>=13?tableTask(m,l):m>=10?sequenceTask(m,l):i===23?retreatTask():m===8?defenseTask(random,kind):i>=14&&i<=19?strategyTask(i):m<3?question(m,l):special(m,l,random,kind)}
  while(++attempts<(m>=9?3:25)&&recent.some(r=>JSON.stringify(r.q.scores||r.q.hand||r.q.river)===JSON.stringify(task.scores||task.hand||task.river)));
  start(m,l,null,{...task,stage:i});
 }
-function launchDay(day,again=false){
- const prior=logs.find(l=>l.q.day===day&&!l.retry&&!outdated(l.q));
- const task=prior?.q||daily(day);
+function dailyExtra(day){
+ const roll=seeded(dailySeed(day)^0x2537),m=10+((day+3)%18);
+ const x=m>=15?build24(m,0,roll):m>=13?tableTask(m,1,roll):sequenceTask(m,0,roll,0,false);
+ return {...x,day,extension:true};
+}
+function launchDay(day,again=false,extension=false){
+ const prior=logs.find(l=>l.q.day===day&&!!l.q.extension===extension&&!l.retry&&!outdated(l.q));
+ const task=prior?.q||(extension?dailyExtra(day):daily(day));
  start(task.mode,task.level,again?prior:null,task,again?3:null);
  if(prior&&!again){
   result=prior;choice=prior.choice;index=task.hand?.indexOf(choice);clearTimers();render();
@@ -97,9 +103,9 @@ function dailyHeader(){
  const now=dayNumber();
  return '<div class="calendar">'+Array.from({length:7},(_,i)=>{
   const day=now-6+i;
-  const record=logs.find(l=>l.q.day===day&&!l.retry&&!outdated(l.q));
+  const record=logs.find(l=>l.q.day===day&&!l.q.extension&&!l.retry&&!outdated(l.q));
   return button('day'+day,'<b>'+(i===6?'今天':'周'+'一二三四五六日'[weekday(day)])+'</b><small>'+dayText(day).slice(5).replace('-','/')+'</small><small>'+(record?(independent(record)?'已答对':'需复习'):'未练')+'</small>',q.day===day?'chosen':'');
- }).join('')+'</div><p class="dailyTitle">'+dayText(q.day)+'　·　'+topics[weekday(q.day)]+'　·　北京时间零点更新</p>';
+ }).join('')+'</div><p class="dailyTitle">'+dayText(q.day)+'　·　'+(q.extension?allModes[q.mode]:topics[weekday(q.day)])+'　·　北京时间零点更新</p><div class="daily-tabs">'+button('day'+q.day,'每日一题',q.extension?'':'chosen')+button('extra'+q.day,'实战加练 · '+allModes[10+(q.day+3)%18],q.extension?'chosen':'')+'</div>';
 }
 const summaryOuts=a=>a.length?a.map(w=>label(w.t)+'×'+w.n).join('、')+'，共 '+countOuts(a)+' 张':'没有可立即胡的未见牌';
 const groupText=g=>g.map(part=>part.map(t=>t%9+1).join('')+suits[Math.floor(part[0]/9)]).join(' + ');
@@ -174,7 +180,7 @@ function teaching(){
   const top=rows[0],alt=rows.find(r=>r.tile===choice&&!best(r))||rows.find(r=>!best(r));
   const [t,n]=top.draws[0]||[];
   steps=[
-   '速度优先：打 '+label(top.tile)+' 后'+shText(top)+'（'+top.total+' 张有效进张），'+(top.sh?'还差 '+top.sh+' 次有效进张听牌。':'下张有效牌即可胡牌。'),
+   '速度优先：打 '+label(top.tile)+' 后'+shText(top)+'（'+top.total+' 张有效进张），'+(top.sh?'还差 '+top.sh+' 次有效进张听牌。':top.total?'下张有效牌即可胡牌。':'当前无活张，想胡需改听。'),
    alt?'对照打 '+label(alt.tile)+'：'+shText(alt)+'、'+alt.total+' 张进张。'+(alt.sh>top.sh?'退了 '+(alt.sh-top.sh)+' 向听，两边的进张用途不同。':'向听相同，少了 '+(top.total-alt.total)+' 张机会。'):'所有选择同分。',
    n?'以 '+label(t)+' 为例：共 4 张 − 手中 '+tally(q.hand)[t]+' 张 − 牌河 '+tally(q.river)[t]+' 张 = 剩 '+n+' 张未见。':'未见有效牌为零，实战需要改听。'
   ];

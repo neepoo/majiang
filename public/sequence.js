@@ -1,6 +1,6 @@
 'use strict';
 // 三个专项都将题面与作答过程分开。题面包括预设补牌，重练时不改变摸牌顺序。
-let sequenceFocus=0,sequenceRun;
+let sequenceFocus=0,sequenceGuided=false,sequenceRun;
 const sequenceCache=new WeakMap();
 const sequenceHands=[
  [],
@@ -37,33 +37,74 @@ function sequenceSpot(x,answers=[]){
  });
  return {hand:sortHand(hand),river,missing:x.missing};
 }
-const sequenceRank=st=>analyze(st.hand,st.missing,st.river);
+const sequenceForced=st=>st.hand.find(t=>Math.floor(t/9)===st.missing);
+function sequenceRank(st){
+ const tile=sequenceForced(st);
+ if(tile==null)return analyze(st.hand,st.missing,st.river);
+ return [{tile,...drawProgress(tally(without(st.hand,tile)),st.missing,tally(st.hand.concat(st.river)))}];
+}
 const sequenceTies=ranked=>ranked.filter(r=>r.sh===ranked[0].sh&&r.total===ranked[0].total).map(r=>r.tile);
-function sequenceTask(mode,level=0,roll=random){
- if(mode===11){
-  let [a,b]=routeContrast(roll);
-  if(roll(2))[a,b]=[b,a];
-  // 部分对照保持最优出牌不变，不能靠第二局反选过关。
-  if(roll(3)===0){
-   const river=a.river.slice();
-   const ready=analyze(a.hand,a.missing,river).find(r=>a.routes.includes(r.tile)&&r.sh===0);
-   const fixed=waits(without(a.hand,ready.tile),a.hand,a.missing).map(w=>w.t);
-   for(let i=0;i<6;i++){
-    const spare=unseenPool(a.hand.concat(river)).filter(t=>!fixed.includes(t));
-    const sample=river.slice(),j=roll(sample.length);
-    if(fixed.includes(sample[j]))continue;
-    sample[j]=spare[roll(spare.length)];
-    if(sample[j]!==river[j]&&routeChoice({...a,river:sample})===a.answer)river[j]=sample[j];
+// 甲乙两局的听口张数、缺门张数和已见总量相同，按实际收益验算答案。
+// 两局分别从公开牌池采样，避免只数牌河改动量就能猜出是否反转。
+function sequenceContrast(roll,flip=roll(2),attempt=0){
+ const target=roll(2);
+ const [one,two]=routeContrast(roll);
+ const [a,b]=one.answer===target?[one,two]:[two,one];
+ const hold=sequenceRank(a).find(r=>a.routes.includes(r.tile)&&r.sh===0);
+ const fixed=waits(without(a.hand,hold.tile),a.hand,a.missing).map(w=>w.t);
+ const waitsSeen=a.river.filter(t=>fixed.includes(t));
+ const known=a.hand.concat(waitsSeen);
+ const free=unseenPool(known).filter(t=>!fixed.includes(t)&&Math.floor(t/9)!==a.missing);
+ const count=a.river.length-waitsSeen.length;
+ const poolMissing=unseenPool([]).filter(t=>Math.floor(t/9)===a.missing),m=roll(8);
+ const template=b.river.filter(t=>!fixed.includes(t)&&Math.floor(t/9)!==a.missing);
+ const mix=(v,answer,prev)=>{
+  const missing=deal(poolMissing.slice(),m,roll);
+  for(let j=0;j<8;j++){
+   const base=v.filter(t=>!fixed.includes(t)&&Math.floor(t/9)!==a.missing);
+   const keep=deal(base,j===7?base.length:Math.min(base.length,roll(count+1)),roll);
+   const pool=free.slice();
+   for(const t of keep)pool.splice(pool.indexOf(t),1);
+   const all=waitsSeen.concat(missing,keep,deal(pool,count-keep.length,roll));
+   if(prev){
+    const hist=tally(prev);
+    const changed=tally(all).reduce((s,n,i)=>s+Math.max(0,n-hist[i]),0);
+    if(changed<3)continue;
    }
-   if(sortHand(river.slice()).join()!==sortHand(a.river.slice()).join())b={...a,river};
+   if(routeChoice({...a,river:all})===answer)return deal(all,all.length,roll);
   }
+  return null;
+ };
+ const lhs=mix(a.river,a.answer);
+ const rhs=lhs&&mix(flip?template:a.river,flip?b.answer:a.answer,lhs);
+ if(lhs&&rhs)return [{...a,river:lhs},{...a,river:rhs,answer:flip?b.answer:a.answer}];
+ if(attempt<3)return sequenceContrast(roll,flip,attempt+1);
+ return [a,b];
+}
+function sequenceStart(mode,sh,roll){
+ const {cards,missing}=routeTransform(roll);
+ const suitsLeft=[0,1,2].filter(s=>s!==missing);
+ const pool=unseenPool([]).filter(t=>Math.floor(t/9)!==missing);
+ const misses=unseenPool([]).filter(t=>Math.floor(t/9)===missing);
+ const counts=[[],[0,1,2],[0,1,2,3],[1,2,3,4],[3,4]][sh];
+ const dropped=mode===12?0:counts[roll(counts.length)];
+ for(let attempt=0;attempt<30;attempt++){
+  const kept=deal(pool.slice(),14-dropped,roll);
+  if(distance(tally(kept),suitsLeft)!==sh)continue;
+  return {hand:sortHand(kept.concat(deal(misses,dropped,roll))),missing};
+ }
+ // 限次兜底，避免在低性能设备上长时间等待罕见的三向听牌型。
+ const samples=sequenceHands[sh],kept=cards(samples[roll(samples.length)]);
+ return {hand:sortHand(kept.concat(deal(misses,14-kept.length,roll))),missing};
+}
+function sequenceTask(mode,level=0,roll=random,focusMode=sequenceFocus,guide=sequenceGuided){
+ if(mode===11){
+  const [a,b]=sequenceContrast(roll);
   return {mode,level,hand:a.hand,river:a.river,other:b.river,missing:a.missing,routes:a.routes,answers:[a.answer,b.answer]};
  }
- const {cards,missing}=routeTransform(roll);
- const focus=mode===10?sequenceFocus:0;
+ const focus=mode===10?focusMode:0;
  const sh=focus||(mode===12?2+roll(2):1+roll(4));
- const samples=sequenceHands[sh],kept=cards(samples[roll(samples.length)]);
- const hand=sortHand(kept.concat(sh===4?deal(Array.from({length:36},(_,i)=>9*missing+i%9),3,roll):[]));
+ const {hand,missing}=sequenceStart(mode,sh,roll);
  const pool=unseenPool(hand);
  const river=deal(pool,4+roll(7),roll);
  const x={mode,level,hand,river,missing,next:[]};
@@ -71,15 +112,24 @@ function sequenceTask(mode,level=0,roll=random){
   x.focus=focus;
   x.sh=sh;
   x.blocks=sequenceMelds(x).length;
-  if(sh===4){
-   // 清完三张缺门后仍是 13 张，再摸一张需要出牌，此时共补进三张。
-   x.next=deal(pool.filter(t=>Math.floor(t/9)!==missing),3,roll);
+  const kept=sequencePlayable(x),available=pool.filter(t=>Math.floor(t/9)!==missing);
+  if(kept.length<14){
+   // 只演示清缺期间的非缺门补牌，若正好胡牌则重新取样。
+   x.next=deal(available,14-kept.length,roll);
+   if(splitWin(kept.concat(x.next))){
+    const safe=available.find(t=>!splitWin(kept.concat(x.next.slice(1),t)));
+    x.next[0]=safe;
+   }
   }
   x.best=sequenceTies(sequenceRank(sequenceSpot(x)));
   return x;
  }
- // 以两向听或三向听开局，预先挑出沿推荐路线能降向听的两摸。
- // 不偷换学员选牌，以其实际舍牌重新评价每一巡。
+ x.guided=guide;
+ if(!x.guided){
+  x.next=deal(pool,2,roll);
+  return x;
+ }
+ // 带练只用于展示有效进张，实战档已在上面独立洗好牌序。
  const line=[];
  for(let i=0;i<2;i++){
   const spot=sequenceSpot(x,line);
@@ -106,17 +156,20 @@ function sequenceBestChoice(x){
 }
 function sequenceSkills(x,v){
  const picks=String(v).split(',').map(Number);
- if(x.mode===10)return [[2,picks[0]===(x.focus?sequencePairs(x):x.sh)],[2,picks[1]===x.blocks],[3,x.best.includes(picks[2])]];
+ if(x.mode===10)return [...(x.focus?[]:[[2,picks[0]===x.sh]]),[3,x.best.includes(picks[2])]];
  if(x.mode===11)return x.answers.map((right,i)=>[4,picks[i]===right]);
- if(x.assessed===v&&x.skillHits)return x.skillHits.map(ok=>[3,ok]);
+ if(x.assessed===v&&x.skillHits)return x.skillHits.flatMap((ok,i)=>i&&Math.floor(x.next[i-1]/9)===x.missing?[]:[[3,ok]]);
  const hit=sequenceCache.get(x);
  if(hit?.v===v)return hit.skills;
- const skills=sequenceSteps(x,picks).map(step=>[3,step.best.includes(step.t)]);
+ const skills=sequenceSteps(x,picks).filter(step=>sequenceForced(step.st)==null).map(step=>[3,step.best.includes(step.t)]);
  sequenceCache.set(x,{v,skills});
  return skills;
 }
 function sequenceCorrect(x,v){
- return validSequence(x,v)&&sequenceSkills(x,v).every(([,ok])=>ok);
+ if(!validSequence(x,v))return false;
+ const p=v.split(',').map(Number);
+ if(x.mode===10&&((x.focus&&p[0]!==sequencePairs(x))||p[1]!==x.blocks))return false;
+ return sequenceSkills(x,v).every(([,ok])=>ok);
 }
 function validSequence(x,v){
  if(typeof v!=='string'||!/^\d{1,2}(,\d{1,2}){1,2}$/.test(v)||!indexIn(x.missing,3)||!tileList(x.hand)||x.hand.length!==14||!tileList(x.river))return false;
@@ -124,16 +177,19 @@ function validSequence(x,v){
  if(!physical(x.river))return false;
  const missingCount=x.hand.length-sequencePlayable(x).length;
  if(x.mode===11)return !missingCount&&tileList(x.other)&&x.other.length===x.river.length&&physical(x.other)&&tileList(x.routes)&&new Set(x.routes).size===2&&x.routes.length===2&&x.routes.every(t=>x.hand.includes(t))&&[x.answers,p].every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>indexIn(n,2)));
- if(!tileList(x.next)||x.next.some(t=>Math.floor(t/9)===x.missing)||!physical(x.river.concat(x.next))||p.length!==3)return false;
+ if(!tileList(x.next)||!physical(x.river.concat(x.next))||p.length!==3)return false;
  if(x.mode===10){
-  if(!indexIn(x.focus,5)||!indexIn(x.sh-1,4)||!indexIn(x.blocks,5)||x.focus&&x.focus!==x.sh||missingCount!==(x.sh===4?3:0)||x.next.length!==missingCount)return false;
+  if(!indexIn(x.focus,5)||!indexIn(x.sh-1,4)||!indexIn(x.blocks,5)||x.focus&&x.focus!==x.sh||missingCount>x.sh+1||x.next.length!==missingCount||x.next.some(t=>Math.floor(t/9)===x.missing))return false;
   const spot=sequenceSpot(x);
   return indexIn(p[0],x.focus?8:5)&&indexIn(p[1],5)&&spot.hand.includes(p[2])&&tileList(x.best)&&x.best.length>0&&x.best.every(t=>spot.hand.includes(t));
  }
  if(x.skillHits!=null||x.assessed!=null){
   if(x.assessed!==v||!Array.isArray(x.skillHits)||x.skillHits.length!==3||!x.skillHits.every(b=>typeof b==='boolean'))return false;
  }
- return x.mode===12&&!missingCount&&x.next.length===2&&p.every((t,i)=>sequenceSpot(x,p.slice(0,i)).hand.includes(t));
+ return x.mode===12&&!missingCount&&(x.guided==null||typeof x.guided==='boolean')&&x.next.length===2&&p.every((t,i)=>{
+  const spot=sequenceSpot(x,p.slice(0,i)),forced=sequenceForced(spot);
+  return forced==null?spot.hand.includes(t):t===forced;
+ });
 }
 
 function sequenceBegin(){
@@ -154,9 +210,13 @@ function sequenceAction(a,i){
   return;
  }
  const run=sequenceRun;
- if(a==='seqlevel'&&q.mode===10&&!retry&&indexIn(i,5)){
+ if(a==='seqlevel'&&q.mode===10&&!retry&&!q.day&&indexIn(i,5)){
   sequenceFocus=i;
   return start(10,0,null,{...sequenceTask(10),stage:q.stage});
+ }
+ if(a==='seqguide'&&q.mode===12&&!retry&&!q.day){
+  sequenceGuided=!!i;
+  return start(12,0,null,{...sequenceTask(12),stage:q.stage});
  }
  if(a==='seqpick'){
   run.selected=i;
@@ -180,7 +240,7 @@ function sequenceStrip(st,interactive,mark=null){
   if(!interactive)return tile(t,cls);
   const chosen=t===sequenceRun.selected&&!picked;
   if(chosen)picked=true;
-  return button('seqpick'+t,face(t),'tile'+cls+(chosen?' selected':''),'aria-label="打 '+label(t)+'" aria-pressed="'+chosen+'"');
+  return button('seqpick'+t,face(t),'tile'+cls+(chosen?' selected':''),'aria-label="打 '+label(t)+'" aria-pressed="'+chosen+'"'+(sequenceForced(st)!=null&&sequenceForced(st)!==t?' disabled':''));
  }).join('')+'</div>';
 }
 function sequenceRiver(st,caption='已见'){
@@ -193,10 +253,10 @@ function sequenceView(){
  let title,desc,content='',pre='';
  const total=q.mode===11?2:3;
  if(q.mode===10){
-  if(!retry)pre='<div class="seq-focus">'+['混合','一向听','两向听','三向听','四向听'].map((s,k)=>button('seqlevel'+k,s,'mini-btn'+(q.focus===k?' on':''))).join('')+'</div>';
+  if(!retry&&!q.day)pre='<div class="seq-focus">'+['混合','一向听','两向听','三向听','四向听'].map((s,k)=>button('seqlevel'+k,s,'mini-btn'+(q.focus===k?' on':''))).join('')+'</div>';
   if(i===0){
    title=q.focus?'这手保留牌里有几对？':'最快打出一张后是几向听？';
-   desc=q.focus?'排除缺门，按七对数对子，四张同牌算两对。':'普通形与七对取更快的一条。缺门牌不能用于组牌。';
+   desc=q.focus?'排除缺门，四张同牌算两对。指定练习不计入向听判断和通关。':'普通形与七对取更快的一条。缺门牌不能用于组牌。';
    content=sequenceStrip(q,false)+options(q.focus?Array.from({length:8},(_,k)=>k+' 对'):['听牌','1 向听','2 向听','3 向听','4 向听']);
   }else if(i===1){
    title='最多能同时拆出几组顺子或刻子？';
@@ -217,7 +277,8 @@ function sequenceView(){
  }else{
   const st=sequenceSpot(q,picks);
   title='第 '+(i+1)+' 巡 · '+(i?'摸到 '+label(q.next[i-1]):'从这里开始');
-  desc='连续打三巡，按你的弃牌继续。每巡先比向听，再比有效进张。';
+  if(!retry&&!q.day)pre='<div class="seq-focus">'+['实战随机','有效进张带练'].map((v,j)=>button('seqguide'+j,v,'mini-btn'+(!!q.guided===!!j?' on':''))).join('')+'</div>';
+  desc=sequenceForced(st)!=null?'摸到缺门，先打这张。本巡不计牌效。':q.guided?'按参考路线预设两次有效进张。带练不计通关。':'两摸从未见牌中无放回抽取。每巡先比向听，再比有效进张。';
   content=sequenceRiver(st,'牌河 · 含之前的弃牌')+sequenceStrip(st,true,q.next[i-1])+
    (i?'<p class="seq-prev">'+picks.map((t,j)=>'打 '+label(t)+' → 摸 '+label(q.next[j])).join('　')+'</p>':'');
  }
@@ -226,6 +287,7 @@ function sequenceView(){
 }
 const sequenceExplore=i=>button('seqexplore'+i,'从这里自由推演','mini-btn');
 function sequenceExplanation(st,t,i){
+ if(sequenceForced(st)!=null)return '<p>摸到定缺门 '+label(t)+'，必须打回，不计作牌效判断。</p>'+sequenceExplore(i);
  const ranked=sequenceRank(st),top=ranked[0],mine=ranked.find(r=>r.tile===t);
  const best=sequenceTies(ranked),correct=best.includes(t);
  const alternative=correct?ranked.find(r=>!best.includes(r.tile)):mine;
@@ -260,7 +322,7 @@ function sequenceReview(){
    '<h3>局面 '+(i?'乙':'甲')+' · '+(p[i]===q.answers[i]?'正确':'再看看')+'</h3>'+sequenceRiver(st)+
    '<p>你打 '+label(q.routes[p[i]])+'，两摸内推荐打 '+label(q.routes[q.answers[i]])+'。</p>'+routeCards(st,pair,false)+sequenceExplore(i)).join('')+'</div>';
  }
- const steps=sequenceSteps(q,p);
- return '<div class="lesson"><p>独立比较每巡当时的选择，三巡选优 '+steps.filter(s=>s.best.includes(s.t)).length+' 次。</p>'+
+ const steps=sequenceSteps(q,p),rated=steps.filter(s=>sequenceForced(s.st)==null);
+ return '<div class="lesson"><p>独立比较每巡当时的选择，可选 '+rated.length+' 巡，选优 '+rated.filter(s=>s.best.includes(s.t)).length+' 次。</p>'+
   steps.map(({st,t,best},i)=>'<h3>第 '+(i+1)+' 巡'+(i?' · 摸 '+label(q.next[i-1]):'')+' · '+(best.includes(t)?'正确':'再看看')+'</h3>'+sequenceStrip(st,false)+sequenceRiver(st)+sequenceExplanation(st,t,i)).join('')+'</div>';
 }

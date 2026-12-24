@@ -19,10 +19,10 @@ function tableTask(mode,level=0,roll=random,kind=null){
  if(!kinds.includes(kind))kind=kinds[roll(kinds.length)];
  return tableBuild(mode,level,kind,roll(2147483647));
 }
-function tableBuild(mode,level,kind,seed){
+function tableBuild(mode,level,kind,seed,version=24){
  const roll=seeded(seed);
  const [skill,focus]=tableTopics[kind];
- return {mode,level,seed,kind,skill,focus,...(mode===13?tableMemory(level,kind,roll):tableRisk(level,kind,roll))};
+ return {mode,level,seed,kind,skill,focus,...(mode===13?tableMemory(level,kind,roll):tableRisk(level,kind,roll,version))};
 }
 function tableMemory(level,kind,roll){
  const pool=tablePack(),missing=roll(3),rounds=level+1;
@@ -120,7 +120,7 @@ function tableBranch(hand,river,missing,discard,claim=null){
  const rest=open?hand.filter(t=>t!==claim):hand;
  const after=discard==null?rest:without(rest,discard);
  const left=[0,1,2].filter(s=>s!==missing);
- const sh=distance(tally(after),left,open?1:0);
+ const sh=distance(tally(after),left,open?1:0,extra);
  const outs=waits(after,hand.concat(river),missing).map(({t,n})=>{
   const f=evaluateFan(after.concat(t),{open,extra});
   return {t,n,mult:f.mult,tags:f.tags.join('、')};
@@ -130,7 +130,7 @@ function tableBranch(hand,river,missing,discard,claim=null){
  const action=open?'碰后打 '+label(discard):discard==null?'过，保留门清':'打 '+label(discard);
  return {action,discard,claim,sh,outs,sum,max};
 }
-function tableRisk(level,kind,roll){
+function tableRisk(level,kind,roll,version){
  const [a,b,missing]=deal([0,1,2],3,roll),flip=roll(2);
  const id=(s,n)=>s*9+(flip?9-n:n-1);
  const group=(s,str)=>[...str].map(n=>id(s,+n));
@@ -139,8 +139,15 @@ function tableRisk(level,kind,roll){
  const active=settle?1:level===0?3:level===1?2:1+roll(3);
  const wall=settle?1:([34,23,10][level]+roll(8));
  const pool=tablePack();
+ const updated=version>=24;
  let hand,danger,safe,claim=null,pongs=[],oppMissing=null;
- if(pong){
+ const purePong=pong&&updated&&roll(3)===0;
+ if(purePong){
+  // 既有七对单钓，也能碰后转清一色多面听。即使七对有活张也要比较收益。
+  const [base,r]=pick([['1122334455',8],['2233445566',9],['4455667788',1]]);
+  claim=id(a,r);safe=id(b,1+roll(9));
+  hand=sortHand(group(a,base).concat(claim,claim,safe));
+ }else if(pong){
   // 六对加孤张。碰出一对后，另两对能双碰，七对听口取决于外面还剩几张孤张。
   const [x,y]=pick([['223366','3344558'],['224477','5566772'],['115588','3344557'],['336699','1122336']]);
   hand=sortHand(group(a,x).concat(group(b,y)));
@@ -162,7 +169,7 @@ function tableRisk(level,kind,roll){
  const extra=[];
  const wantAttack=roll(2)===1;
  if(pong){
-  const old=wantAttack?3:roll(2);
+  const old=purePong?roll(3):wantAttack?3:roll(2);
   for(let j=0;j<old;j++)extra.push(tableTake(pool,safe));
  }
  // 给定提示的局面中，两种听法都保留可核对的目标。其余舍牌打乱以改变实际可用张数。
@@ -181,25 +188,43 @@ function tableRisk(level,kind,roll){
  extra.push(...deal(available,left-extra.length,roll));
  const prior=deal(extra,extra.length,roll);
  const river=prior.concat(melds,pong?[claim]:[]);
- const off=pong?tableBranch(hand,river,missing,safe,claim):tableBranch(hand,river,missing,danger);
- const guard=tableBranch(hand,river,missing,pong?null:safe);
+ let off=pong?tableBranch(hand,river,missing,safe,claim):tableBranch(hand,river,missing,danger);
+ let guard=tableBranch(hand,river,missing,pong?null:safe);
  const n=108-hand.length-river.length;
  // 进攻比防守多赚的部分，刚好抵掉点炮损失时就是风险分界线。
  const notReady=settle?pick([6,10,15,20]):0;
  const cost=pong?0:4;
- const threshold=pong?0:settle?(off.max-guard.max)*notReady/cost:
+ const limit=()=>pong?0:settle?(off.max-guard.max)*notReady/cost:
   100*(off.sum-guard.sum)*active/(off.sum*active+n*cost);
+ const initial=limit();
  const gap=[6,3,1][level]+roll(3);
- const low=threshold>gap?Math.floor(threshold)-gap:Math.floor(5*threshold)/10;
- const risk=pong?0:wantAttack?Math.max(0.1,low):Math.min(90-notReady,Math.ceil(threshold)+gap);
+ const low=initial>gap?Math.floor(initial)-gap:Math.floor(5*initial)/10;
+ const risk=pong?0:wantAttack?Math.max(0.1,low):Math.min(90-notReady,Math.ceil(initial)+gap);
+ // 保留原始题设的风险，再逐一核算所有安全弃牌或碰后弃牌。
+ // 不因发现更好的第三条路而回头修改题目的风险假设。
+ let equivalent=[];
+ if(updated){
+  const candidates=[...new Set(hand)].filter(t=>pong?t!==claim:tableSuit(t)===oppMissing);
+  const value=p=>settle?p.max:p.sum;
+  const alternatives=candidates.map(t=>tableBranch(hand,river,missing,t,claim))
+   .sort((x,y)=>value(y)-value(x)||x.sh-y.sh);
+  const top=alternatives[0];
+  if(pong)off=top;else guard=top;
+  equivalent=alternatives.slice(1).filter(p=>value(p)===value(top)).map(p=>p.discard);
+ }
+ const threshold=limit();
  for(const plan of [off,guard]){
   plan.risk=plan===off?risk:0;
   // 整数分子避免小数舍入改变判题。查叫只结算对手无叫的分支。
   plan.score=settle?10*notReady*plan.max-10*plan.risk*cost:
    (1000-10*plan.risk)*plan.sum*active-10*plan.risk*cost*n;
  }
+ if(updated&&off.score===guard.score){
+  // 完全打平时换一道题，两个同分选项都不应被判错。
+  return tableRisk(level,kind,roll,version);
+ }
  const opts=deal([off,guard],2,roll),answer=Number(opts[1].score>opts[0].score);
- return {hand,missing,river,prior,pongs,oppMissing,claim,active,wall,n,notReady,cost,risk,threshold,opts,answer};
+ return {hand,missing,river,prior,pongs,oppMissing,claim,active,wall,n,notReady,cost,risk,threshold,opts,answer,...(updated?{tableVersion:version,equivalent}:{})};
 }
 function tablePlanLabel(x,p){
  const weights=p.outs.map(w=>w.n+'×'+w.mult).join(' + ')||'0';
@@ -216,16 +241,18 @@ function tableRiskLesson(x){
  const step1=late?'最后一张由对家摸。若双方有叫则不赔。对方无叫时按自己的最高可胡倍数收取查叫，点炮则另计损失。':
   '扣掉手里和已经亮出的牌，未见 '+x.n+' 张。每种胡张按未见数乘对应倍数相加，自摸时由 '+x.active+' 家支付。';
  const step2=pong?'碰牌后少了七对机会，先比剩余张数与每张收益的乘积。上家打出的牌移入碰牌，只扣一次。':
+  x.threshold<=0?'即使点炮风险降至零，进攻在这次比较中也没有收益优势。':
   '其他条件不变，点炮风险的分界线约为 '+x.threshold.toFixed(2)+'%。低于它时可以进攻，高于它时防守更划算。';
  const step3=late?'若对手也可能自摸、打出你的胡张，或查叫规则不同，需另算这些分支。':pong?'这里忽略了后续再碰、接炮和放炮。保留七对前先检查还剩几张，别只看番数。':
   '同门两碰只提示清一色风险。点炮率是题设，不能从副露直接反推出精确概率。';
  return '<div class="lesson"><b>本题按给定模型选 '+winner.action+'</b><p>'+step1+'</p>'+
-  x.opts.map(p=>tablePlanLabel(x,p)).join('')+'<p>'+step2+'</p><small>'+step3+'</small></div>';
+  x.opts.map(p=>tablePlanLabel(x,p)).join('')+
+  (x.tableVersion===24?'<p>已比较全部'+(pong?'碰后合法弃牌':'对家定缺门的安全弃牌')+'。'+(x.equivalent.length?'在题设下打 '+x.equivalent.map(label).join('、')+' 也能得到同样的'+(pong?'碰后收益。':'防守收益。'):'')+'</p>':'')+'<p>'+step2+'</p><small>'+step3+'</small></div>';
 }
 function tableRiskView(x){
  const pong=x.kind==='pong',late=x.kind==='settle';
  const target=x.opts.find(p=>p.risk)?.discard;
- const title=late?'剩最后一张，保叫时值得冲吗？':pong?'碰牌还是保留七对？':x.kind==='push'?'冒险进听还是退一步？':'现在值得冲清一色吗？';
+ const title=late?'剩最后一张，保叫时值得冲吗？':pong?'碰牌还是保留七对？':x.kind==='push'?'冒险进听还是打安全牌？':'现在值得冲清一色吗？';
  const context='<div class="td-band"><span>余牌 '+x.wall+' 张</span><span>已有 '+(3-x.active)+' 家胡牌</span><span>仍对局 '+(x.active+1)+' 人</span></div>';
  const exposure=pong?'<span>上家刚打出</span>'+tile(x.claim,'mini lit'):'<span>对家缺'+suits[x.oppMissing]+' · 已碰</span>'+
   x.pongs.map(t=>'<span class="td-trip">'+tile(t,'mini').repeat(3)+'</span>').join('');
@@ -364,7 +391,8 @@ function validTable(x,v){
     !Number.isInteger(x.seed)||x.seed<0||x.seed>=2147483647||!Object.hasOwn(tableTopics,x.kind))return false;
  const kinds=Object.keys(tableTopics);
  if((kinds.indexOf(x.kind)<6)!==(x.mode===13))return false;
- const expected=tableBuild(x.mode,x.level,x.kind,x.seed);
+ if(x.tableVersion!=null&&x.tableVersion!==24)return false;
+ const expected=tableBuild(x.mode,x.level,x.kind,x.seed,x.tableVersion??23);
  if(!Object.keys(expected).every(k=>JSON.stringify(x[k])===JSON.stringify(expected[k])))return false;
  if(x.mode===14)return v===0||v===1;
  if(typeof v!=='string'||!/^\d{1,2}(,\d{1,2}){1,3}$/.test(v))return false;

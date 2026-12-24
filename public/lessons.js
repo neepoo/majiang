@@ -230,8 +230,7 @@ function special(mode,level,roll=random,kind=null){
  if(!kong&&roll(100)<35){
   const target=roll(2);
   const suitsLeft=[0,1,2].filter(s=>s!==c);
-  const openSh1=h=>distance(tally(h),suitsLeft,1);
-  const countDraws=(h,isOpen,vis)=>drawProgress(tally(h),c,tally(vis),isOpen?1:0).total;
+  const countDraws=(h,isOpen,vis)=>drawProgress(tally(h),c,tally(vis),isOpen?1:0,isOpen?Array(3).fill(vis.at(-1)):[]).total;
   for(let attempt=0;attempt<300;attempt++){
    const runA=()=>{const n=roll(7)+1;return group(a,''+n+(n+1)+(n+2))};
    const runB=()=>{const n=roll(7)+1;return group(b,''+n+(n+1)+(n+2))};
@@ -251,7 +250,7 @@ function special(mode,level,roll=random,kind=null){
    const rest=hand.filter(t=>t!==pt);
    const bestDiscard=[...new Set(rest)].map(d=>{
     const afterH=without(rest,d);
-    const sh=openSh1(afterH);
+    const sh=distance(tally(afterH),suitsLeft,1,[pt,pt,pt]);
     const outs=sh===0?waits(afterH,visible,c):[];
     const draws=sh===0?countOuts(outs):countDraws(afterH,true,visible);
     return {discard:d,sh,outs,draws};
@@ -288,8 +287,15 @@ function special(mode,level,roll=random,kind=null){
  }
  throw Error('无法生成碰杠题');
 }
+function dailySeed(day){
+ // 北京时间 2026-12-24 起打散日期的高低位，避免相邻周使用相近的首个随机数。
+ if(day<20811)return day;
+ let n=Math.imul(day^(day>>>16),0x7feb352d);
+ n=Math.imul(n^(n>>>15),0x846ca68b);
+ return (n^(n>>>16))>>>0;
+}
 function daily(day){
- const roll=seeded(day),w=weekday(day),week=Math.floor((day+3)/7);
+ const roll=seeded(dailySeed(day)),w=weekday(day),week=Math.floor((day+3)/7);
  // 周四轮换多面听与清一色；周日轮换防守查叫与综合复习
  const mode=[0,1,2,4,3,5,[8,0,8,4,2,5][week%6]][w];
  const level=[0,1+week%2,1+week%2,week%2?2:week%2,0,0,mode===4?2:2][w];

@@ -70,7 +70,7 @@ const assert=require('node:assert/strict');
    await click('flush');await solve();
    await click('mode8');await solve();await click('kind3');await solve();
    // 5. 4 人血战沙盘完整流程（换三张 → 定缺 → 摸打/响应 → 结算入库）
-   await click('simstart');
+   await click('simstart');await click('simspeed0');
    const exIdx=await p.evaluate(()=>{
     const h=sim.players[0].hand;
     for(const s of [0,1,2]){

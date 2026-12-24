@@ -6,7 +6,7 @@ const api=new Function(src+`
  let q,result,choice;
  const render=()=>{},button=a=>a,feedback=()=>tableReview();
  const submit=()=>{result={choice,ok:tableCorrect(q,choice)}};
- return {tableTask,tableCorrect,validTable,waits,seeded,tally,without,splitWin,evaluateFan,
+ return {tableBuild,tableBranch,tableTask,tableCorrect,validTable,waits,seeded,tally,without,splitWin,evaluateFan,
   exercise(x,attempt){
    q=x;result=null;choice=null;tableBegin();
    if(x.mode===13){
@@ -30,7 +30,7 @@ const dynamic=['who','missing','count','wall','safe','flushRead'];
 let checks=0;
 for(const kind of [...dynamic,'push','flush','settle','pong']){
  const mode=dynamic.includes(kind)?13:14;
- const winners=new Set();
+ const winners=new Set(),livePong=new Set();
  for(let i=0;i<300;i++){
   const q=tableTask(mode,i%3,roll,kind);
   const all=q.hand.concat(q.river,q.draws||[]);
@@ -91,10 +91,26 @@ for(const kind of [...dynamic,'push','flush','settle','pong']){
    assert.equal(q.answer,Number(scores[1]>scores[0]));
    const attack=q.opts[q.answer].risk>0||q.opts[q.answer].claim!=null;
    if(!pong)assert.equal(attack,q.risk<q.threshold);
+   if(pong){
+    const pass=q.opts.find(p=>p.claim==null);
+    if(pass.outs.length)livePong.add(attack);
+   }else{
+    const safe=q.opts.find(p=>!p.risk);
+    for(const t of new Set(q.hand)){
+     if(suit(t)!==q.oppMissing)continue;
+     const alt=api.tableBranch(q.hand,q.river,q.missing,t);
+     assert((late?safe.max:safe.sum)>=(late?alt.max:alt.sum),'漏掉更优安全打法 '+q.seed);
+    }
+   }
    winners.add(attack);
   }
   checks++;
  }
+ if(kind==='pong')assert.equal(livePong.size,2,'有活张也要考虑碰牌或过');
  if(mode===14)assert.equal(winners.size,2,'no opposing decisions in '+kind);
 }
+const old=api.tableBuild(14,1,'push',682254773,23);
+assert(validTable(old,old.answer));
+const corrected=api.tableBuild(14,1,'push',682254773);
+assert.equal(corrected.opts[corrected.answer].discard,11);
 console.log(checks+' table decisions OK: six memory topics, four risk models, physical counts, playback and import');

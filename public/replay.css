@@ -21,7 +21,26 @@
 .rep-feedback{scroll-margin-top:20px}
 .rep-feedback p{line-height:1.8}
 .rep-feedback .outline{margin:8px auto}
+.live-options,.live-options>div,.live-event,.live-summary>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:7px}
+.live-options{margin:15px auto 9px;gap:9px 19px}
+.live-options .mini-btn,.live-event .mini-btn{min-height:34px}
+.live-options b,.live-active .seat-head b{color:var(--gold)}
+.live-active{box-shadow:0 0 0 2px var(--gold)}
+.live-event{min-height:52px}
+.live-event .tile.xs{width:27px}
+.live-event>span{min-width:0;overflow-wrap:anywhere}
+.live-intro{font-size:14px;color:#daeee5}
+.live-quiz{padding-bottom:32px}
+.live-quiz h2{margin-top:36px}
+.live-quiz .feedback{margin:22px auto}
+.live-quiz .options{margin:22px auto}
+.live-summary{margin:15px 0;text-align:center}
+.live-summary>div{margin-top:8px;font-size:13px}
+.live-summary span{border:1px solid #719f8c;border-radius:6px;padding:4px 8px}
 @media(max-width:720px){
+ .live-options,.live-options>div,.live-event{gap:5px;font-size:12px}
+ .live-options .mini-btn,.live-event .mini-btn{padding:5px 8px}
+ .live-quiz h2{font-size:20px}
  .rep-home .entry .rep-actions{width:100%;justify-content:flex-start}
  .rep-home .entry .rep-actions button{flex:1}
  .rep-desk .seat-card{min-height:0}

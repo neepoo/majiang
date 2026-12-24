@@ -23,12 +23,14 @@ function validEntry(l){
  if(l.review!=null&&(!plainRecord(l.review)||!indexIn(l.review.step,4)||!indexIn(l.review.due,1000000)))return false;
  if(l.elapsed!=null&&!validTime(l.elapsed))return false;
  if([l.retry,l.assisted,l.timedOut,x.fromSim,x.kong,x.exchange,x.chained,x.flush].some(f=>f!=null&&typeof f!=='boolean'))return false;
- if(!indexIn(m,15)||!indexIn(x.level,3)||!tileList(m===6?x.river??[]:x.river)||!tileList(x.hand||[]))return false;
+ if(!indexIn(m,28)||!indexIn(x.level,3)||!tileList(m===6?x.river??[]:x.river)||!tileList(x.hand||[]))return false;
  if(x.stage!=null&&(!indexIn(x.stage,stages.length)||stages[x.stage][0]!==m))return false;
- if(x.day!=null&&(!indexIn(x.day,1000000)||x.stage!=null||![0,1,2,3,4,5,8].includes(m)))return false;
+ if(x.extension!=null&&(x.extension!==true||x.day==null))return false;
+ if(x.day!=null&&(!indexIn(x.day,1000000)||x.stage!=null||(x.extension?m!==10+(x.day+3)%18:![0,1,2,3,4,5,8].includes(m))))return false;
  if(x.filter!=null&&!indexIn(x.filter,4))return false;
  if(x.missing!=null&&!indexIn(x.missing,3))return false;
  if(![1,3,7].includes(m)&&!indexIn(x.missing,3))return false;
+ if(m>=15)return (isReading24(m)?validRead24:validAdv)(x,v);
  if(m>=13)return validTable(x,v);
  if(m>=10)return validSequence(x,v);
  const h=x.hand||[];
@@ -50,7 +52,7 @@ function validEntry(l){
  case 9:return h.length===14&&tileList(x.routes)&&x.routes.length===2&&x.routes[0]!==x.routes[1]&&x.routes.every(t=>h.includes(t))&&indexIn(v,2)&&indexIn(x.answer,2);
  }
 }
-const validSim=x=>plainRecord(x)&&
+const validSim=x=>plainRecord(x)&&safeTree(x)&&(x.mode==null||indexIn(x.mode,3))&&(x.recall==null||validLiveRecall(x.recall))&&
  (x.version!==23||(indexIn(x.decisions,109)&&indexIn(x.hits,x.decisions+1)))&&validTime(x.time)&&Number.isFinite(x.score)&&Number.isFinite(x.acc)&&typeof x.won==='boolean'&&typeof x.dealtIn==='boolean'&&(x.tenpaiTurn==null||Number.isInteger(x.tenpaiTurn));
 const validMap=(x,n,predicate)=>plainRecord(x)&&Object.entries(x).every(([k,v])=>String(Number(k))===k&&indexIn(Number(k),n)&&predicate(v));
 const validCourse=x=>validMap(x,stages.length,v=>Array.isArray(v)&&v.length<=5&&v.every(b=>typeof b==='boolean'));
@@ -126,5 +128,5 @@ function outdated(x){
   const seen=tally(x.hand.concat(x.t));
   return !!splitWin(x.hand.concat(x.t))||x.before.some(w=>w.n!==4-seen[w.t]);
  }
- return x.mode===8&&x.defenseVersion!==2||x.mode===7&&!x.evVersion;
+ return x.mode===14&&!x.tableVersion||x.mode===8&&x.defenseVersion!==2||x.mode===7&&!x.evVersion;
 }

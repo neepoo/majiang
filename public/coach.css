@@ -1,0 +1,80 @@
+.coach h2,.course h3,.coach h3{color:#114d3d}
+.coach h2{margin:4px 0 10px}
+.coach h3,.course h3{margin:25px 0 8px}
+.course h3{font-size:19px;border-bottom:2px solid #cfe0d4;padding-bottom:6px;scroll-margin-top:12px}
+.course>details>summary,.model-rules summary{font-weight:700;color:#1b624b}
+.daily-tabs,.coach-meter,.coach-start{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.daily-tabs{justify-content:center;margin:6px 0 12px}
+.daily-tabs button:not(.chosen){border:1px solid #b6cfc2;border-radius:8px;background:#fffdf5;padding:8px 12px;color:#174e3c}
+.coach small,.coach p{color:#4c6359;font-size:14px}
+.coach-start{background:#114f42;border-radius:12px;color:#fff7dc;padding:18px;justify-content:space-between}
+.coach-start div{flex:1 1 260px}
+.coach-start .chosen,.daily-tabs button.chosen{border-radius:9px;padding:9px 15px;min-height:40px;font-weight:700;background:#ffe1a7;color:#483018}
+.daily-tabs button.chosen{color:#fffcf5;background:#155e4d}
+.coach-metrics,.coach-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.coach-metrics div,.coach-meter span{background:#edf4ed;border-radius:10px;padding:10px 14px}
+.coach-metrics b{display:block;font:700 24px/1.5 system-ui,sans-serif;color:#135c48}
+.coach-meter span{font-size:14px}
+.coach-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.coach-cards article{border:1px solid #d3e1d5;background:#fffdf7;border-radius:12px;padding:15px;overflow-wrap:anywhere}
+.coach-cards article .planhead{flex-wrap:wrap}
+.coach-cards article>small{display:block;margin-bottom:10px}
+.coach-cards article b{font-size:18px;color:#124837}
+.coach-cards .classlink{white-space:normal;text-align:left;padding:0}
+.coach-cards .outline-dark{margin-top:6px}
+.coach .model-hand{min-height:0;text-align:center;padding:18px 10px;margin:12px 0}
+.coach .model-hand small{color:#e3f5e7}
+.model-hand .river{flex-wrap:wrap;gap:4px;justify-content:center;margin:12px auto}
+.model-hand .tile{width:clamp(32px,5.3vw,52px);height:auto;aspect-ratio: .73}
+.model-hand button:disabled:not(.lit){opacity:.56}
+.coach-table{width:100%;color:#234e43;font-size:16px;table-layout:fixed;margin:15px 0;background:#f6f8f2;border-collapse:collapse}
+.coach-table th,.coach-table td{padding:9px 5px;text-align:center;border-bottom:1px solid #d7e3d7;color:#204c40}
+.coach-table th{background:#165443;color:white}
+.coach-table tr:nth-child(7) td{font-weight:bold;background:#ffebc4}
+.coach-progress{font-weight:bold;margin:15px 0 5px}
+.coach progress{width:100%;accent-color:#187454}
+.model-rules{margin-top:18px;border-top:1px solid #ceddcb;padding:12px 0 0}
+.route-goal{margin:12px auto;padding:12px 14px;background:#e3f1e6;border-left:4px solid #267454;border-radius:8px;font-size:15px;line-height:1.65;color:#184738}
+.route-goal.dead{background:#fff0d4;border-color:#c38022;color:#714809}
+.route-goal strong{display:block}
+.coach .quickbar button{white-space:normal}
+.coach .coach-table td,.coach .coach-table th{text-align:center;white-space:normal}
+.coach .coach-table td:first-child,.coach .coach-table th:first-child{width:26%;text-align:center}
+.coach .coach-table tr :not(:first-child){width:auto}
+.coach-entry{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;border:1px solid #ccdacf;border-radius:11px;margin:15px 0;padding:14px;background:#f0f5ec}
+.coach-entry button{color:#105540;font-weight:bold;text-decoration:underline;text-underline-offset:4px}
+.coach-entry span{font-size:14px;color:#39534b}
+.coach-entry b{margin-right:8px;color:#104e42}
+@media(max-width:720px){
+ #content:has(>.homebar){display:flex;flex-direction:column}
+ #content>.homebar .todaylink{grid-column:1/-1}
+ #content:has(>.homebar)>.specials{order:1;margin:10px 0 12px}
+ #content:has(>.homebar)>.advanced{order:2;margin:0 0 12px}
+ #content:has(>.homebar)>.coach-entry{order:3;margin:0}
+ #content:has(>.homebar)>.advice{margin:9px 0}
+ #content:has(>.homebar)>.desk{min-width:0}
+ .coach-entry{padding:10px;font-size:14px}
+}
+@media(max-width:850px){
+ .coach-cards,.coach-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ .coach-cards{grid-template-columns:1fr}
+ .coach h2{font-size:21px}
+ .coach .planhead{flex-wrap:wrap}
+ .coach-table th,.coach-table td{font-size:13px;padding:8px 1px}
+ .coach-meter,.coach-start,.coach-metrics{gap:6px}
+ .coach-meter span{padding:8px}
+ .coach-metrics b{font-size:20px}
+ .coach .model-hand .tile{width:clamp(28px,8.4vw,40px)}
+ .coach .model-hand .river{display:flex;flex-wrap:wrap}
+ .studybar.homebar{gap:5px}
+ .studybar.homebar button{padding:6px 8px}
+ .studybar.homebar .todaylink{grid-column:1/-1}
+ .advanced button{font-size:13px}
+ .intro{margin-bottom:8px}
+ .course .entry{gap:8px}
+ .course .entry>span{min-width:0}
+ .course .entry button{flex-shrink:0}
+ .daily-tabs button{font-size:13px}
+}

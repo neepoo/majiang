@@ -22,22 +22,48 @@ const growthTips=[
  '先记三家各缺哪门，再跟踪已见三四张的牌。被碰走的弃牌只算一次。',
  '区分能算清的未见张数和题目假设的风险。临近流局还要考虑查叫。'
 ];
+const battleStages=[
+ ['向听盲测','隐藏目标向听，混合判断陌生手牌的普通形、七对和清缺速度。','先标出不重叠的面子、搭子与将，再单独数七对。两条路线取更快的一条。'],
+ ['搭子取舍','看重叠进张与后续发展，比较不同形状。','有 3456 时，先试 345 和 456 两种拆法，再数打掉两端各会损失几种进张。'],
+ ['连续废牌','进张不顺时，逐巡重新评估，避免把上巡的决定照搬到这巡。','摸到无效牌也可能改变下一步的好形率。先检查有没有增加两面，再比较活张。'],
+ ['烂牌提速','从多向听起步，保留能迅速成形的部分。','只有两组面子候选时，多留能连接两侧的中张。搭子足够时再拆掉进张重叠的部分。'],
+ ['好牌做大','对照余巡、可胡张数和番数，衡量做大的代价。','把成功机会与每次收益相乘，再扣除失败成本。多两番仅说明成功时的收益更高。'],
+ ['七对与普通形','先判断两条路线的距离，再计算每张牌对两条路线的影响。','五对加三张各异的散张，七对是一向听。若三张散牌各只剩一枚未见，要再比较普通形。'],
+ ['清一色进退','用活张和剩余机会判断是否继续做清一色。','先数还需打掉几张异门，检查主门需要的牌是否已被碰走。余巡很少时还要考虑查叫。'],
+ ['动态记牌与算牌','结合多家的新弃牌、副露和自己的手牌更新未见张数。','对家先打 5 筒，下家碰走后按 3 张已见计。自己还有 1 张，就已经看齐四张。'],
+ ['对手意图判断','区分已知的定缺信息和根据出牌推测的做牌方向。','两副同门碰牌值得留意。不能据此断言已经听牌，也不能把旧弃牌当作绝对安全牌。'],
+ ['碰杠连续决策','从响应别人的出牌到后续摸打，检查每一步的代价。','碰牌要先想好下一张打什么。开杠前核对听口的变化，补杠还要考虑抢杠风险。'],
+ ['攻守兼备','在整副手牌里寻找兼顾速度与安全的打法。','先枚举对主要威胁安全的牌，再看哪张也能进听。还在场的其他人需要分别判断。'],
+ ['残局查叫与收益','根据剩余摸牌机会权衡保叫、换听、放炮和查叫损失。','手里已有四张同牌却需要第五张，属于虚听。若只是牌河见光，本站按结构听牌查叫。'],
+ ['综合实战毕业考试','混合不同阶段的陌生局面。独立作答，答完再复盘。','依次看向听、活张、做牌方向、各家威胁和余巡。结算后回到失误最多的环节练习。']
+];
+battleStages.forEach(([name,desc,tip],i)=>{
+ allModes.push(name);
+ stages.push([15+i,0,name,desc]);
+ examples.push(tip);
+ growthTips.push(tip);
+});
+const isReading24=m=>m>=22&&m<=24;
+const build24=(m,l,roll=random)=>isReading24(m)?read24Task(m,l,roll):advTask(m,l,roll);
+const guidedQuestion=x=>x.mode===10&&!!x.focus||x.mode===12&&!!x.guided;
 const growthSkills=['记牌','未见张计算','向听判断','牌效选择','听口识别','碰杠决策','攻防判断','做大与收益'];
 const skillStages=[27,9,24,26,25,10,28,19];
 const skillGoals=['记住定缺和出牌顺序','同时扣掉手牌、牌河与副露','先拆顺刻，再与七对比较','每次新摸牌后重估搭子','比较活张与改听的机会','判断碰杠能否提速','用定缺和余巡权衡风险','比较番数和净收益'];
 function skillPractice(id,stage,source){
  const level=source?.q.level??0;
+ if(stage>=29)return launchStage(stage,level);
  if(stage>=27){
   const kind=source?.q.kind??(id===0?'who':id===6?'push':null);
   const task=tableTask(stages[stage][0],level,random,kind);
   return start(task.mode,level,null,{...task,stage,targeted:true});
  }
- if(stage===24)sequenceFocus=source?.q.focus||0;
+ if(stage===24)sequenceFocus=0;
  return launchStage(stage);
 }
 function planStage(s){
  const l=s.misses[0];
  if(!l)return skillStages[s.id];
+ if(l.q.mode>=15)return l.q.mode+14;
  return l.q.stage??[0,1,2,l.q.exchange?3:4,[6,7,20][l.q.level],l.q.kong?11:10,14,19,l.q.kind==='pushpull'?22:21,23,24,25,26,27,28][l.q.mode];
 }
 function runSkill(id,prior){
@@ -104,7 +130,8 @@ function storeAttempt(l){
 }
 function skillResults(l){
  const x=l.q;
- if(x.mode>=10&&x.mode<=12)return sequenceSkills(x,l.choice).map(([id,ok])=>[id,ok&&!l.assisted&&!l.timedOut]);
+ if(guidedQuestion(x))return [];
+ if(x.mode>=10&&(x.mode<=12||x.mode>=15))return (x.mode<=12?sequenceSkills:isReading24(x.mode)?read24Skills:advSkills)(x,l.choice).map(([id,ok])=>[id,ok&&!l.assisted&&!l.timedOut]);
  const id=x.mode>=13?x.skill:[3,0,1,3,4,5,2,7,6,4][x.mode];
  return [[id??(x.mode===13?0:6),independent(l)]];
 }
@@ -156,7 +183,7 @@ function trainingDashboard(){
  const next=stages.findIndex((_,i)=>!stageStats(i).pass);
  return '<div class="studybar homebar">'+button('page9',icon('target')+'今日计划'+(due?' · '+due+' 待练':''),'todaylink')+
  button('stage'+Math.max(next,0),icon('book')+(next<0?'复习课程':'继续第 '+(next+1)+' 关'))+
- button('rephome','对局复盘')+button('azdemo','自由推演 '+icon('arrow'))+'</div>';
+ button('page10','个人教练','coachlink')+button('rephome','对局复盘')+button('azdemo','自由推演 '+icon('arrow'))+'</div>';
 }
 function advancedButtons(){
  return '<div class="advanced">'+[23,24,25,26,27,28].map(i=>button('stage'+i,allModes[stages[i][0]])).join('')+'</div>';
@@ -183,9 +210,10 @@ function planView(){
   if(!use.has(stage)){use.add(stage);menu.push([stage,'补强'+s.name,s.id])}
   if(menu.length===2)break;
  }
- for(const stage of [27,24,25,26,28]){
+ const rotation=[[27,24,25,26,28],[36,29,30,31,39],[37,32,33,34,40],[36,35,38,39,41]];
+ for(const stage of rotation[dayNumber()%rotation.length]){
   if(menu.length===5)break;
-  if(!use.has(stage)){menu.push([stage,['跟踪三家弃牌','拆顺刻，比较进张','用牌河判断是否退听','提前想好下一巡','计算点炮风险分界'][[27,24,25,26,28].indexOf(stage)]]);use.add(stage)}
+  if(!use.has(stage)){menu.push([stage,stage>=29?stages[stage][3]:['跟踪三家弃牌','拆顺刻，比较进张','用牌河判断是否退听','提前想好下一巡','计算点炮风险分界'][[27,24,25,26,28].indexOf(stage)]]);use.add(stage)}
  }
  const rows=menu.map(([stage,why,skill])=>{
   const n=completed.filter(l=>l.q.stage===stage).length;
@@ -198,5 +226,5 @@ function planView(){
  '<div class="planstart"><div><b>到期复习 · '+due.length+' 题</b><small>今日重练独立答对 '+solved+' 次</small></div>'+button(due.length?'due':'page1',due.length?'开始复习':'查看错题','chosen')+'</div>'+
  '<h3>专项练习</h3><small>每组建议做 2 道新题。今天已完成 '+done+' 道新题，含其他练习。</small>'+rows+
  '<div class="planline"><span><b>四人血战</b><small>今天已完整打完 '+game+' 局</small></span>'+button('simstart','开局','outline-dark')+button('rephome','复盘','outline-dark')+'</div>'+
- skillCards(profile)+'</section>';
+ button('page10','查看个人教练报告','chosen')+skillCards(profile)+'</section>';
 }

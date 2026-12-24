@@ -1,8 +1,8 @@
 'use strict';
 // 0..8 万，9..17 条，18..26 筒。每门枚举目标面子与将，最大化可保留的手牌数。
 const cache = new Map();
-function suitScore(counts) {
-  const key = counts.join('');
+function suitScore(counts,locked=null) {
+  const key = counts.join('')+(locked?'/'+locked.join(''):'');
   if (cache.has(key)) return cache.get(key);
   // 状态：已放面子数、是否有将、前两位开始的顺子数。
   let states = [[0,0,0,0,0]];
@@ -13,7 +13,7 @@ function suitScore(counts) {
         for(let trip=0;trip<=Math.min(1,4-m-s);trip++){
           for(let pair=0;pair<=1-p;pair++){
             const n=a+b+s+trip*3+pair*2;
-            if(n>4) continue;
+            if(n+(locked?.[i]||0)>4) continue;
             const nm=m+s+trip, np=p+pair;
             const k=((nm*2+np)*5+b)*5+s;
             const val=score+Math.min(n,counts[i]);
@@ -30,8 +30,10 @@ function suitScore(counts) {
   cache.set(key,out);
   return out;
 }
-function distance(c, suits, fixed=0){
-  const [a,b]=suits.map(i=>suitScore(c.slice(i*9,i*9+9)));
+// 本人已碰杠的实体牌占用四张上限。外部已见牌只扣进张，不抹掉结构上的听牌。
+function distance(c, suits, fixed=0,locked=[]){
+  const used=locked.length?tally(locked):null;
+  const [a,b]=suits.map(i=>suitScore(c.slice(i*9,i*9+9),used?.slice(i*9,i*9+9)));
   if(fixed){
     // 碰杠每副占一个面子。开副露后不再计算七对路线。
     const need=9-fixed*2;
@@ -50,14 +52,14 @@ function tally(tiles){
   for(const t of tiles) c[t]++;
   return c;
 }
-function drawProgress(c,missing,visible,fixed=0){
+function drawProgress(c,missing,visible,fixed=0,locked=[]){
   const suits=[0,1,2].filter(i=>i!==missing);
-  const sh=distance(c,suits,fixed),draws=[];
+  const sh=distance(c,suits,fixed,locked),draws=[];
   let total=0;
   visible.forEach((n,t)=>{
     if(n>=4||Math.floor(t/9)===missing)return;
     c[t]++;
-    if(distance(c,suits,fixed)<sh){
+    if(distance(c,suits,fixed,locked)<sh){
       draws.push([t,4-n]);
       total+=4-n;
     }
@@ -65,11 +67,11 @@ function drawProgress(c,missing,visible,fixed=0){
   });
   return {sh,draws,total};
 }
-function analyze(hand,missing,river=[],fixed=0){
+function analyze(hand,missing,river=[],fixed=0,locked=[]){
   const c=tally(hand),visible=tally(hand.concat(river));
   return [...new Set(hand)].map(tile=>{
     c[tile]--;
-    const progress=drawProgress(c,missing,visible,fixed);
+    const progress=drawProgress(c,missing,visible,fixed,locked);
     c[tile]++;
     return {tile,...progress};
   }).sort((a,b)=>a.sh-b.sh||b.total-a.total);

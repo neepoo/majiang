@@ -53,13 +53,15 @@ function repValidFrame(f,i,eventCount){
 }
 function validReplays(data){
  return Array.isArray(data)&&data.length<=repLimit&&data.every(g=>g&&repInt(g.time,8640000000000000)&&
+  (g.revealed==null||typeof g.revealed==='boolean')&&(g.mode==null||repInt(g.mode,2))&&
+  (g.recall==null||validLiveRecall(g.recall))&&
   repInt(g.swap,2)&&['allwon','wall'].includes(g.reason)&&repSeatsValid(g.final,false)&&
   Array.isArray(g.events)&&g.events.length<=350&&g.events.every(e=>Array.isArray(e)&&e.length===4&&repInt(e[0],3)&&
    typeof e[1]==='string'&&Object.hasOwn(repEventNames,e[1])&&repTile(e[2])&&repInt(e[3],3))&&
   Array.isArray(g.frames)&&g.frames.length>=2&&g.frames.length<=180&&g.frames.every((f,i)=>repValidFrame(f,i,g.events.length))&&
   Array.isArray(g.keys)&&g.keys.length>0&&g.keys.length<=5&&g.keys.every(i=>repInt(i,g.frames.length-1))&&
   Array.isArray(g.attempts)&&g.attempts.length<=g.frames.length&&g.attempts.every(a=>a&&repInt(a.index,g.frames.length-1)&&
-   repInt(a.time,8640000000000000)&&repValidChoice(g.frames[a.index],a.choice)));
+   (a.blind==null||typeof a.blind==='boolean')&&repInt(a.time,8640000000000000)&&repValidChoice(g.frames[a.index],a.choice)));
 }
 let replays=[];
 try{
@@ -96,7 +98,8 @@ function repKeyFrames(){
 }
 function saveReplay(summary){
  if(sim.endReason==='manual'||sim.frames.length<2)return;
- const game={time:summary.time,reason:sim.endReason,swap:sim.swapDir,events:sim.events,
+ const game={time:summary.time,reason:sim.endReason,swap:sim.swapDir,events:sim.events,mode:summary.mode,
+  recall:summary.recall,revealed:!!sim.live?.assisted,
   frames:sim.frames,final:simPublicSeats(),keys:repKeyFrames(),attempts:[]};
  if(!validReplays([game])){sim.replaySaved=false;return}
  replays=[game,...replays].slice(0,repLimit);
@@ -118,39 +121,59 @@ function repCoach(f,pick){
  const st=simSnapshot(f),{hand,missing,melds,river}=st;
  if(f.kind==='exchange'){
   const example=aiPickExchange(hand);
-  const weakest=rankMissingSuits(hand).find(x=>x.cnt>=3);
-  return {text:'先看张数和搭子质量。'+suits[weakest.s]+'门有 '+weakest.cnt+' 张，'+weakest.tag+'。按保留顺刻和两面的思路，可试换出 '+repCompound(example)+'。换牌效果还取决于收到的三张。'};
+  const ranked=rankMissingSuits(hand).filter(x=>x.cnt>=3);
+  const mine=ranked.find(x=>x.s===Math.floor(hand[pick[0]]/9));
+  const alternatives=ranked.map(r=>suits[r.s]+'门 '+r.cnt+' 张，'+r.tag+'，代价 '+r.cost).join('。');
+  return {text:'按整门拆搭代价比较能换的花色。'+alternatives+'。你选择的'+suits[mine.s]+'门代价为 '+mine.cost+'，可试换出 '+repCompound(example)+'。保留中张和相连牌，换后还要看实际收到的三张。'};
  }
  if(f.kind==='missing'){
   const ranked=rankMissingSuits(hand);
-  return {text:'按张数与拆搭损失估算，优先缺'+suits[ranked[0].s]+'。'+ranked.map(r=>suits[r.s]+' '+r.cnt+' 张，'+r.tag+'，代价 '+r.cost).join('。')+'。代价越小越优先考虑。'};
+  return {skill:3,ok:ranked.find(r=>r.s===pick).cost-ranked[0].cost<0.05,text:'按张数与拆搭损失估算，优先缺'+suits[ranked[0].s]+'。'+ranked.map(r=>suits[r.s]+' '+r.cnt+' 张，'+r.tag+'，代价 '+r.cost).join('。')+'。代价越小越优先考虑。'};
  }
  if(f.kind==='claim'){
   const tips=[];
-  if(f.options.includes(3))tips.push('此刻可以'+(f.rob?'抢杠':'')+'胡牌，放过后还要承担等牌与点炮风险。');
+  let grade={};
+  if(f.options.includes(3)){
+   tips.push('按能胡即收的目标，此刻可以'+(f.rob?'抢杠':'')+'胡牌，放过后还要承担等牌与点炮风险。');
+   grade={skill:4,ok:pick===3};
+  }
   if(f.options.includes(1)){
    const rest=removeTiles(hand,[f.tile,f.tile]);
-   const pub=river.concat(melds.flatMap(m=>m.tiles));
-   const pass=drawProgress(tally(hand),missing,tally(hand.concat(pub)),melds.length);
+   const locked=melds.flatMap(m=>m.tiles),pub=river.concat(locked);
+   const pass=drawProgress(tally(hand),missing,tally(hand.concat(pub)),melds.length,locked);
    // 对方的来牌已在牌河，只需把手里被碰走的两张移入已见区。
-   const best=analyze(rest,missing,pub.concat(f.tile,f.tile),melds.length+1)[0];
-   const effect=r=>r.sh===0?'听牌，'+r.total+' 张可胡':r.sh+' 向听，'+r.total+' 张有效进张';
+   const best=analyze(rest,missing,pub.concat(f.tile,f.tile),melds.length+1,locked.concat(f.tile,f.tile,f.tile))[0];
+   const effect=r=>r.sh===0?(r.total?'听牌，'+r.total+' 张可胡':'死听，无未见胡张'):r.sh+' 向听，'+r.total+' 张有效进张';
    tips.push('过牌维持 '+effect(pass)+'。碰后打 '+label(best.tile)+' 可到 '+effect(best)+'。碰后固定一副，不能再做七对。');
+   const seven=!melds.length&&tally(hand).reduce((a,c)=>a+Math.floor(c/2),0)>=5;
+   const trade=seven||f.left<=8||f.players.slice(1).some(p=>p.win==null&&p.melds.length>=2);
+   if(!trade&&f.options.length===2&&best.total&&pass.total&&(best.sh!==pass.sh||best.total!==pass.total)){
+    const faster=best.sh<pass.sh||best.sh===pass.sh&&best.total>pass.total;
+    grade={skill:5,ok:pick===Number(faster)};
+    tips.push('只比较向听和进张，'+(faster?'碰后更快。':'过更快。'));
+   }
   }
-  if(f.options.includes(2))tips.push('明杠可收 2 倍，还要考虑补牌和杠上炮。');
-  return {text:tips.join('')};
+  if(f.options.includes(2)){
+   const after=removeTiles(hand,[f.tile,f.tile,f.tile]);
+   const locked=melds.flatMap(m=>m.tiles).concat(Array(4).fill(f.tile));
+   const known=tally(hand.concat(river,melds.flatMap(m=>m.tiles)));
+   const next=drawProgress(tally(after),missing,known,melds.length+1,locked);
+   tips.push('明杠可收 2 倍。补摸前 '+next.sh+' 向听，'+next.total+' 张'+(next.sh?'有效进张':'可胡')+'，留意杠上花和杠上炮。');
+  }
+  return {...grade,text:tips.join('')};
  }
- if(pick===27)return {text:'手牌已能自摸。按本桌规则，仍在场的每位对手都要支付相应倍数。'};
+ if(pick===27)return {skill:4,ok:true,text:'手牌已能自摸。按本桌规则，仍在场的每位对手都要支付相应倍数。'};
+ const canWin=repPlayOptions(f).includes(27);
  if(pick>27){
   const gang=pick<55?pick-28:pick-55;
   const seen=hand.concat(river,melds.flatMap(m=>m.tiles));
   const before=waits(f.hand,seen,missing);
   const after=waits(removeTiles(hand,Array(pick<55?4:1).fill(gang)),seen,missing);
-  return {text:'本巡摸牌前，'+summaryOuts(before)+'。杠后补牌前，'+summaryOuts(after)+'。'+(pick<55?'暗杠把四张固定成一副，不能再走七对。':'补杠要防抢杠胡。')};
+  return {...(canWin?{skill:4,ok:false}:{}),text:(canWin?'按能胡即收的目标，此刻已有自摸。':'')+'以当前已见牌回看原听口，'+summaryOuts(before)+'。杠后补牌前，'+summaryOuts(after)+'。'+(pick<55?'暗杠把四张固定成一副，不能再走七对。':'补杠要防抢杠胡。')};
  }
  const step=simDecision(f,pick);
  let text=step.note;
- if(repPlayOptions(f).includes(27))text+='此刻也可直接自摸。';
+ if(canWin)return {text:text+'按能胡即收的目标，此刻可以自摸。',skill:4,ok:false};
  return {text,skill:3,ok:step.ok};
 }
 function repTable(players){
@@ -165,13 +188,15 @@ function repTimeline(g,end){
  return '<details class="rep-log"><summary>公开动作 · '+end+' 次</summary><ol>'+g.events.slice(0,end).map(([s,k,t,from])=>
   '<li>'+seatNames[s]+' '+repEventNames[k]+' '+label(t)+(s!==from?'（来自'+seatNames[from]+'）':'')+'</li>').join('')+'</ol></details>';
 }
+const repCanTest=g=>!g.revealed&&g.keys.some(k=>!g.attempts.some(a=>a.index===k));
+const repBlindCount=g=>g.attempts.filter(a=>a.blind===true).length;
 function repList(){
  return '<section class="panel rep-home"><h2>对局复盘</h2>'+
   '<p>重回当时的牌桌，先独立决策，再看原来的选择。只记录完整结束的沙盘，根据存储用量保留最近 10–'+repLimit+' 局。</p>'+
   (replays.length?replays.map((g,i)=>{
    const done=g.keys.filter(k=>g.attempts.some(a=>a.index===k)).length;
-   return '<div class="entry"><span><b>'+new Date(g.time).toLocaleString()+'</b><small>'+g.frames.length+' 次操作 · 关键巡已练 '+done+'/'+g.keys.length+'</small></span>'+
-    '<div class="rep-actions">'+button('repopen'+i,'查看全局','outline-dark')+button('repquick'+i,'盲练关键巡','chosen')+'</div></div>';
+   return '<div class="entry"><span><b>'+new Date(g.time).toLocaleString()+'</b><small>'+(g.mode==null?'':liveModes[g.mode]+'局 · ')+g.frames.length+' 次操作 · 关键巡已练 '+done+'/'+g.keys.length+' · 盲测计分 '+repBlindCount(g)+' 次</small></span>'+
+    '<div class="rep-actions">'+button('repopen'+i,'查看全局','outline-dark')+button('repquick'+i,repCanTest(g)?'盲练关键巡':'重练关键巡','chosen')+'</div></div>';
   }).join(''):'<p>还没有完整对局。打完一局后，就能在这里练习当时的选择。</p>')+
   '<div class="rep-actions">'+button('simstart','开始沙盘','primary')+button('page0','返回训练场','outline-dark')+'</div></section>';
 }
@@ -179,7 +204,9 @@ function repOverview(g){
  const summary=g.final.map((p,i)=>seatNames[i]+' '+(p.score>0?'+':'')+p.score+' 倍'+(p.win==null?'':' · '+(p.self?'自摸':'胡')+label(p.win))).join('　');
  return '<section class="panel rep-home"><div class="rep-head"><h2>完整对局复盘</h2>'+button('rephome','全部对局','outline-dark')+'</div>'+
   '<p>'+new Date(g.time).toLocaleString()+' · '+g.frames.length+' 次操作 · '+g.keys.length+' 个关键选择</p>'+
-  '<div class="rep-actions">'+button('repbegin','盲练关键巡','primary')+button('repreveal',repSession.reveal?'隐藏原打法':'揭晓战报','outline-dark')+'</div>'+
+  liveSummary(g.mode,g.recall)+
+  '<p>'+(g.revealed?'已看过教学提示或战报，重练只做复习。':'关键巡仅第一次盲练计分，单手重练不计分。揭晓后整局转为复习。')+'已计分 '+repBlindCount(g)+' 手。</p>'+
+  '<div class="rep-actions">'+button('repbegin',repCanTest(g)?'盲练关键巡':'重练关键巡','primary')+button('repreveal',repSession.reveal?'隐藏原打法':'揭晓战报','outline-dark')+'</div>'+
   (repSession.reveal?'<div class="az-result"><b>'+(g.reason==='wall'?'牌墙摸完':'血战结束')+'</b><p>'+summary+'</p>'+repTable(g.final)+repTimeline(g,g.events.length)+'</div>':'<p>结果和后续摸牌已隐藏。可以任选一手重练。</p>')+
   g.frames.map((f,i)=>{
    const a=g.attempts.find(x=>x.index===i);
@@ -191,15 +218,20 @@ function repOverview(g){
 }
 function repReveal(f,pick){
  const original=repActionName(f,f.choice),now=repActionName(f,pick);
- let html='<div class="feedback rep-feedback"><h3>重练选了'+now+'</h3><p>原来'+original+'</p><p>'+repCoach(f,pick).text+'</p>';
+ const evaluation=repCoach(f,pick);
+ const mark=typeof evaluation.ok!=='boolean'?'策略讨论 · 本手不计分':
+  !repSession.scored?'复习 · 本手不计入盲测':'首次盲测 · '+growthSkills[evaluation.skill]+' · '+(evaluation.ok?'正确':'需复习');
+ let html='<div class="feedback rep-feedback"><h3>重练选了'+now+'</h3><b>'+mark+'</b><p>原来'+original+'</p><p>'+evaluation.text+'</p>';
  if(now!==original)html+='<p>回看原打法 · '+repCoach(f,f.choice).text+'</p>';
  const state=simSnapshot(f);
  if(f.kind==='play'&&pick<27&&!state.hand.some(t=>Math.floor(t/9)===state.missing)&&!splitWin(state.hand)){
-  const ranked=analyze(state.hand,state.missing,state.river.concat(state.melds.flatMap(m=>m.tiles)),state.melds.length);
+  const locked=state.melds.flatMap(m=>m.tiles);
+  const ranked=analyze(state.hand,state.missing,state.river.concat(locked),state.melds.length,locked);
   const mine=ranked.find(r=>r.tile===pick),other=ranked.find(r=>r.tile!==pick&&r.tile===f.choice)||ranked.find(r=>r.tile!==pick);
   if(other)html+=routeCards(state,[mine,other],false);
  }
  if(f.kind==='play'||f.kind==='missing')html+=button('repaz','带到复盘分析台','outline');
+ if(typeof coachReplayActions==='function')html+=coachReplayActions(f);
  return html+'</div>';
 }
 function repExercise(g){
@@ -247,7 +279,10 @@ function replayAction(a,i){
   const s=repSession;
   const start=(index,series)=>{repSession={game:s.game,index,series,pick:null,answered:false}};
   if(a==='repback')start(null,false);
-  if(a==='repreveal')s.reveal=!s.reveal;
+  if(a==='repreveal'){
+   s.reveal=!s.reveal;
+   if(s.reveal&&!g.revealed){g.revealed=true;if(!repPersist())saved=false}
+  }
   if(a==='repbegin'||a==='repquick')start(g.keys[0],true);
   if(a==='repview'&&g.frames[i])start(i,false);
   const f=g.frames[s.index];
@@ -262,13 +297,14 @@ function replayAction(a,i){
     }else s.pick=i;
    }
    if(a==='repconfirm'&&!s.answered&&repValidChoice(f,s.pick)){
-    const first=!g.attempts.some(r=>r.index===s.index);
+    const previous=g.attempts.find(r=>r.index===s.index);
     const feedback=repCoach(f,s.pick);
+    s.scored=!!(s.series&&g.keys.includes(s.index)&&!previous&&!g.revealed&&typeof feedback.ok==='boolean');
     s.answered=true;
     g.attempts=g.attempts.filter(r=>r.index!==s.index);
-    g.attempts.push({index:s.index,choice:s.pick,time:Date.now()});
+    g.attempts.push({index:s.index,choice:s.pick,time:Date.now(),blind:s.scored||!!previous?.blind});
     s.failed=!repPersist();
-    if(first&&typeof feedback.ok==='boolean'&&typeof trackReview==='function')trackReview(feedback.skill,feedback.ok);
+    if(s.scored&&typeof trackReview==='function')trackReview(feedback.skill,feedback.ok);
    }
    if(a==='repnext'&&s.answered)start(s.series?g.keys[g.keys.indexOf(s.index)+1]:null,s.series);
    if(a==='repaz'&&s.answered){

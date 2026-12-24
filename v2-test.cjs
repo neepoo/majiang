@@ -46,13 +46,16 @@ for(const n of [3,4]){
  const st={hand:parseTileInput('12345689万 116条'),missing:2,river:[],
   melds:[{type:n===3?'pong':'gang',tiles:Array(n).fill(6)}]};
  const r=row(st,14);
- assert.deepEqual(r.draws,n===3?[[6,1]]:[]);
+ // 碰 7 万仍有第四张。杠完不能等第五张，此时需再进一张才能听牌。
+ assert.equal(r.sh,n===3?0:1);
+ assert.deepEqual(r.draws,n===3?[[6,1]]:[[7,3],[8,3],[9,2]]);
  const stats=routeStats(st,r);
  assert.equal(stats.N,108-11-n,'明杠比碰多用一张实体牌');
  assert.equal(stats.direct,4-n);
  const waiting=discardState(st,14);
  const w=analyzeOpenHand(waiting.hand,st.melds,st.missing,waiting.river);
- assert.deepEqual(outs(w.ws),r.draws);
+ assert.equal(w.sh,r.sh);
+ assert.deepEqual(outs(w.ws),n===3?r.draws:[]);
  const win=drawState(waiting,6);
  if(n===4)assert.equal(win,null);
  else assert.equal(analyzeOpenHand(win.hand,win.melds,win.missing,win.river).kind,'win');

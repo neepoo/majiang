@@ -1,0 +1,17 @@
+.rd-options{flex-wrap:wrap}
+.rd-board .td-river{flex-wrap:wrap}
+.rd-hand button:disabled,.seq-hand button:disabled{opacity:.48}
+.rd-board .td-seat{grid-template-columns:60px 1.4fr 1fr}
+.rd-board .td-river .tile.mini{width:28px}
+.rd-board .td-seat small{color:#dbecdf}
+.rd-board .td-seat b{color:var(--gold)}
+@media(max-width:720px){
+ .rd-board .td-seat{grid-template-columns:32px 1.5fr 1fr}
+ .rd-board .td-river .tile.mini{width:min(5.2vw,24px)}
+ .rd-options button{flex:1 1 30%;padding:9px 5px}
+ .rd-hand{row-gap:15px}
+}
+@media(max-width:365px){
+ .rd-board .td-seat{grid-template-columns:28px 1.5fr 1fr}
+ .rd-board .td-river .tile.mini{width:4.6vw}
+}

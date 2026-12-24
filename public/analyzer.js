@@ -10,7 +10,7 @@ let az={
  err:'',
  copyNote:''
 };
-let azLastReport='';
+let azLastReport='',azContext=null;
 function parseTileInput(str){
  const clean=(str||'').trim();
  if(!clean)return [];
@@ -31,6 +31,7 @@ function azAllUsed(){
  return tally(az.hand.concat(az.river,az.melds.flatMap(m=>m.tiles)));
 }
 function loadAnalyzerSnapshot(snap){
+ azContext=page===8?replays[repSession.game]?.frames[repSession.index]??null:null;
  if(page!==7)replaySource=page;
  lab=null;comparePicks=[undefined,snap.discard??snap.tile];az.target="hand";
  az.hand=(snap.hand||[]).slice();
@@ -44,7 +45,7 @@ function loadAnalyzerSnapshot(snap){
 }
 function analyzerAction(a,i){
  if(['azdemo','azpractice','azout','azlab','azreturn','azedit','azswitch','azundo','azreset','azdraw','azdrop'].includes(a))return labAction(a,i);
- if(!['azcopy','azmode'].includes(a))comparePicks=[];
+ if(!['azcopy','azmode'].includes(a)){comparePicks=[];azContext=null}
  az.copyNote='';
  if(a==='azmode'){az.target=i===1?'river':i===2?'meld':i===3?'gang':'hand';render();return}
  if(a==='azmiss'){az.missing=i;render();return}
@@ -110,12 +111,12 @@ function analyzeOpenHand(hand,melds,missing,river){
  const extra=melds.flatMap(m=>m.tiles),fixed=melds.length;
  const known=river.concat(extra);
  if(hand.length===13-fixed*3){
-  const sh=distance(tally(hand),[0,1,2].filter(s=>s!==missing),fixed);
+  const sh=distance(tally(hand),[0,1,2].filter(s=>s!==missing),fixed,extra);
   const ws=sh===0?waits(hand,hand.concat(known),missing):[];
   return {kind:'wait',sh,ws};
  }
  if(splitWin(hand))return {kind:'win',fan:evaluateFan(hand,{open:true,extra,jingou:fixed===4})};
- return {kind:'discard',ranked:analyze(hand,missing,known,fixed)};
+ return {kind:'discard',ranked:analyze(hand,missing,known,fixed,extra)};
 }
 function analyzerView(){
  if(lab)return labView();
@@ -149,13 +150,14 @@ function analyzerView(){
   }else if(res.kind==='wait'){
    azLastReport='【副露听牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n进度：'+(res.sh===0?(res.ws.length?'听 '+res.ws.map(w=>label(w.t)+'×'+w.n).join('、'):'死听'):res.sh+'向听');
    analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· '+(res.sh===0?(res.ws.length?'已听牌！':'死听（无未见胡张）'):res.sh+' 向听')+'</h3>'
+    +(res.sh===1&&distance(tally(az.hand),suitsLeft,mCount)===0?'<p>已把自己的副露扣除。表面听口需要第五张同牌，属于虚听，仍须换张。</p>':'')
     +(res.ws.length?'<p><b>全部听口（共 '+countOuts(res.ws)+' 张未见）：</b></p><div class="draw-bar">'+miniDraws(res.ws.map(w=>[w.t,w.n]))+'</div>'
      +res.ws.map(w=>{const f=evaluateFan([...az.hand,w.t],{open:true,extra,jingou:mCount===4&&az.hand.length===1});return '<p>胡 '+label(w.t)+'（余 '+w.n+' 张）<em class="fan-tag">'+f.tags.join('·')+' '+f.fan+'番×'+f.mult+'</em>　'+groupText(w.groups)+'</p>'}).join(''):'')+'</div>';
   }else{
-   const top=res.ranked[0], bestList=res.ranked.filter(r=>r.sh===top.sh&&r.total===top.total);
-   azLastReport='【副露切牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n速度优先推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
-   analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· 速度优先推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
-    +'<p>最优达 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
+   const top=res.ranked[0],goals=routeGoals(az,res.ranked);
+   azLastReport='【副露切牌分析】副露'+mCount+'副，手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+'\n'+goals.short+'（'+shText(top)+'，'+top.total+'张进张）';
+   analysisHtml='<div class="az-result"><h3>副露分析（'+mCount+' 副 + '+az.hand.length+' 张）· '+goals.short+'</h3>'
+    +'<p>结构进度 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
     +'<div class="draw-bar">'+miniDraws(top.draws)+'</div>'
     +routePanel(res.ranked)
     +'<details><summary>全部出牌对比</summary><table><tr><th>打出</th><th>向听</th><th>进张</th><th>有效牌 × 未见数</th></tr>'
@@ -178,10 +180,10 @@ function analyzerView(){
   }else{
    const ranked=analyze(az.hand,az.missing,az.river);
    const top=ranked[0];
-   const bestList=ranked.filter(r=>r.sh===top.sh&&r.total===top.total);
-   azLastReport='【14张牌效分析】手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+(az.river.length?'，已见牌河：'+az.river.map(label).join(' '):'')+'\n速度优先推荐打：'+bestList.map(r=>label(r.tile)).join('/')+'（'+shText(top)+'，'+top.total+'张进张）';
-   analysisHtml='<div class="az-result"><h3>分析结果（14 张）· 速度优先推荐打 '+bestList.map(r=>label(r.tile)).join(' / ')+'</h3>'
-    +'<p>最优达 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
+   const goals=routeGoals(az,ranked);
+   azLastReport='【14张牌效分析】手牌：'+az.hand.map(label).join(' ')+'，缺'+suits[az.missing]+(az.river.length?'，已见牌河：'+az.river.map(label).join(' '):'')+'\n'+goals.short+'（'+shText(top)+'，'+top.total+'张进张）';
+   analysisHtml='<div class="az-result"><h3>分析结果（14 张）· '+goals.short+'</h3>'
+    +'<p>结构进度 <b>'+shText(top)+'</b>，有效进张 <b>'+top.total+' 张</b>：</p>'
     +'<div class="draw-bar">'+miniDraws(top.draws)+'</div>'
     +routePanel(ranked)
     +'<div class="lesson">'+structure(without(az.hand,top.tile),top.sh)+'</div>'

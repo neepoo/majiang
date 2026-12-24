@@ -6,7 +6,7 @@ const {
  seeded,routeTransform,sequenceHands,retreatShapes,sequenceTask,sequenceBestChoice,sequenceCorrect,
  validSequence,sequenceSpot,sequenceSkills,retreatTask,rankState,analyze,tally,routeStats,routeChoice,
  distance,parseTileInput,splitWin,waits,without,changeFocus
-}=new Function(source+'\nreturn {seeded,routeTransform,sequenceHands,retreatShapes,sequenceTask,sequenceBestChoice,sequenceCorrect,validSequence,sequenceSpot,sequenceSkills,retreatTask,rankState,analyze,tally,routeStats,routeChoice,distance,parseTileInput,splitWin,waits,without,changeFocus(v){sequenceFocus=v}}')();
+}=new Function(source+'\nreturn {seeded,routeTransform,sequenceHands,retreatShapes,sequenceTask,sequenceBestChoice,sequenceCorrect,validSequence,sequenceSpot,sequenceSkills,retreatTask,rankState,analyze,tally,routeStats,routeChoice,distance,parseTileInput,splitWin,waits,without,changeFocus(v,guide=false){sequenceFocus=v;sequenceGuided=guide}}')();
 
 const roll=seeded(20261222);
 for(let sh=1;sh<=4;sh++)for(const text of sequenceHands[sh]){
@@ -62,14 +62,23 @@ for(const sh of [2,3]){
  }
  assert.equal(routeStats(state,row).progressWays,ways);
 }
-let same=0,flips=0;
+let same=0,flips=0,forced=0,ordinary=0;
+const countBySh=Array.from({length:5},()=>new Set()),pairsBySh=Array.from({length:5},()=>new Set());
 for(const mode of [10,11,12])for(let i=0;i<60;i++){
  changeFocus(mode===10?i%5:0);
  const x=sequenceTask(mode,0,roll);
  const v=sequenceBestChoice(x);
  assert(validSequence(x,v));
  assert(sequenceCorrect(x,v));
- assert.deepEqual(sequenceSkills(x,v).map(([id])=>id),mode===10?[2,2,3]:mode===11?[4,4]:[3,3,3]);
+ const ids=sequenceSkills(x,v).map(([id])=>id);
+ if(mode===10){
+  assert.deepEqual(ids,x.focus?[3]:[2,3]);
+  const kept=x.hand.filter(t=>Math.floor(t/9)!==x.missing);
+  countBySh[x.sh].add(14-kept.length);
+  pairsBySh[x.sh].add(tally(kept).reduce((a,b)=>a+Math.floor(b/2),0));
+  assert.equal(distance(tally(kept),[0,1,2].filter(i=>i!==x.missing)),x.sh);
+ }else if(mode===11)assert.deepEqual(ids,[4,4]);
+ else assert.deepEqual(ids,Array(3-x.next.filter(t=>Math.floor(t/9)===x.missing).length).fill(3));
  assert(!validSequence(x,'1,28,2'));
  assert(!validSequence(x,'<script>'));
  assert(!validSequence({...x,hand:Array(14).fill(3)},v));
@@ -88,7 +97,10 @@ for(const mode of [10,11,12])for(let i=0;i<60;i++){
    assert.equal(st.hand.length,14);
    assert(!splitWin(st.hand));
    assert(Math.max(...tally(st.hand.concat(st.river)))<=4);
-   picks.push(st.hand[roll(14)]);
+   const force=st.hand.find(t=>Math.floor(t/9)===x.missing);
+   if(force!=null)forced++;
+   if(j<2&&force==null&&!analyze(st.hand,st.missing,st.river)[0].draws.some(([t])=>t===x.next[j]))ordinary++;
+   picks.push(force??st.hand[roll(14)]);
   }
   assert(validSequence(x,picks.join(',')));
  }else{
@@ -99,4 +111,29 @@ for(const mode of [10,11,12])for(let i=0;i<60;i++){
  }
 }
 assert(flips>15&&same>6);
-console.log('V2.3 sequence OK: 43 starting hands, '+retreatShapes.length+' contrast pairs, 160 retreat ('+liveBack+' live retreats, '+liveHold+' live holds), 180 multi-step exercises and two-draw checks');
+for(let k=1;k<=4;k++){
+ assert(countBySh[k].size>=2,'缺门数须多样 '+k);
+ assert(pairsBySh[k].size>=2,'对子数须多样 '+k);
+}
+assert(forced>10&&ordinary>20);
+changeFocus(0,true);
+for(let j=0;j<15;j++){
+ const x=sequenceTask(12,0,roll),picks=sequenceBestChoice(x).split(',').map(Number);
+ assert(x.guided);
+ for(let i=0;i<2;i++){
+  const st=sequenceSpot(x,picks.slice(0,i));
+  assert(analyze(st.hand,st.missing,st.river)[0].draws.some(([t])=>t===x.next[i]));
+ }
+}
+// 和旧版审查相同的样本，检查甲乙两局不能单靠缺门牌数或变化总量判断。
+const survey=seeded(23020);
+let guess=0,unbalanced=0;
+for(let i=0;i<150;i++){
+ const x=sequenceTask(11,0,survey);
+ const seen=tally(x.river),delta=tally(x.other).reduce((s,n,k)=>s+Math.max(n-seen[k],0),0);
+ const miss=r=>r.filter(t=>Math.floor(t/9)===x.missing).length;
+ if(miss(x.river)!==miss(x.other))unbalanced++;
+ if((delta<4)===(x.answers[0]===x.answers[1]))guess++;
+}
+assert(guess<=98&&unbalanced<=5);
+console.log('V2.4 sequence OK: 43 starting hands, '+retreatShapes.length+' contrast pairs, 160 retreat ('+liveBack+' live retreats, '+liveHold+' live holds), 180 multi-step exercises and two-draw checks');
